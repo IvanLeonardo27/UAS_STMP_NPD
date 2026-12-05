@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -14,7 +14,6 @@ import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
 import { useAuth } from '@/context/AuthContext';
-import { api } from '@/services/api';
 import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { UserRole } from '@/types/jastip';
@@ -29,31 +28,6 @@ export default function ProfileScreen() {
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
   const [editedName, setEditedName] = useState(user?.nama ?? '');
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
-  const [averageRating, setAverageRating] = useState('5.0');
-  const [reviewCount, setReviewCount] = useState(0);
-
-  useEffect(() => {
-    if (!user || user.role !== USER_ROLES.JASTIPER) return;
-    let isMounted = true;
-    (async () => {
-      try {
-        const reviews = await api.getReviews(user.id);
-        if (!isMounted) return;
-        setReviewCount(reviews.length);
-        if (reviews.length > 0) {
-          const calculatedAverage = (
-            reviews.reduce((sum, reviewItem) => sum + reviewItem.rating, 0) / reviews.length
-          ).toFixed(1);
-          setAverageRating(calculatedAverage);
-        }
-      } catch {
-        // Pertahankan nilai default jika gagal memuat ulasan
-      }
-    })();
-    return () => {
-      isMounted = false;
-    };
-  }, [user]);
 
   const handleLogout = () => {
     setLogoutModalVisible(true);
@@ -205,29 +179,6 @@ export default function ProfileScreen() {
 
         {/* Menu Items Card */}
         <View style={styles.menuCard}>
-          {/* Ulasan & Rating Jastiper Item */}
-          {currentRole === USER_ROLES.JASTIPER && (
-            <>
-              <TouchableOpacity
-                style={styles.menuRow}
-                onPress={() => router.push('/(main)/dashboard-jastiper' as Href)}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.menuIconBox, { backgroundColor: '#FEF3C7' }]}>
-                  <Ionicons name="star" size={20} color="#D97706" />
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.menuLabel}>Ulasan & Rating Pembeli</Text>
-                  <Text style={{ fontSize: 11, color: '#D97706', fontWeight: '700', marginTop: 2 }}>
-                    ⭐ {averageRating} · {reviewCount} ulasan pembeli
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={JasTipColors.textMuted} />
-              </TouchableOpacity>
-              <View style={styles.menuDivider} />
-            </>
-          )}
-
           {/* Saldo Item */}
           <TouchableOpacity
             style={styles.menuRow}

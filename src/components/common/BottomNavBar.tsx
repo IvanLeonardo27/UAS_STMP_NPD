@@ -11,30 +11,77 @@ export function BottomNavBar() {
   const pathname = usePathname();
   const { role } = useAuth();
 
-  const isCatalogActive =
-    (pathname === '/(main)' || pathname === '/(main)/' || pathname === '/') &&
+  const isHomeActive =
+    (pathname === '/(main)' ||
+      pathname === '/(main)/' ||
+      pathname === '/' ||
+      pathname.includes('dashboard')) &&
     !pathname.includes('live') &&
     !pathname.includes('saldo') &&
     !pathname.includes('profile') &&
-    !pathname.includes('orders') &&
-    !pathname.includes('dashboard');
+    !pathname.includes('orders');
+
+  if (role === USER_ROLES.JASTIPER) {
+    return (
+      <View style={styles.navContainer}>
+        {/* Tab 1: Daftar Trip Jastiper */}
+        <TouchableOpacity
+          style={styles.tabButton}
+          onPress={() => router.replace('/(main)' as Href)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={isHomeActive ? 'airplane' : 'airplane-outline'}
+            size={23}
+            color={isHomeActive ? JasTipColors.primary : JasTipColors.textMuted}
+          />
+        </TouchableOpacity>
+
+        {/* Tab 2: Saldo */}
+        <TouchableOpacity
+          style={styles.tabButton}
+          onPress={() => router.replace('/(main)/saldo' as Href)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={pathname.includes('saldo') ? 'wallet' : 'wallet-outline'}
+            size={23}
+            color={pathname.includes('saldo') ? JasTipColors.primary : JasTipColors.textMuted}
+          />
+        </TouchableOpacity>
+
+        {/* Tab 3: Profil */}
+        <TouchableOpacity
+          style={styles.tabButton}
+          onPress={() => router.replace('/(main)/profile' as Href)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={pathname.includes('profile') ? 'person' : 'person-outline'}
+            size={23}
+            color={pathname.includes('profile') ? JasTipColors.primary : JasTipColors.textMuted}
+          />
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.navContainer}>
-      {/* Tab 1: Katalog */}
+      {/* Tab 1: Beranda Penitip (Trip Aktif) */}
       <TouchableOpacity
         style={styles.tabButton}
         onPress={() => router.replace('/(main)' as Href)}
         activeOpacity={0.7}
       >
         <Ionicons
-          name={isCatalogActive ? 'grid' : 'grid-outline'}
+          name={isHomeActive ? 'grid' : 'grid-outline'}
           size={22}
-          color={isCatalogActive ? JasTipColors.primary : JasTipColors.textMuted}
+          color={isHomeActive ? JasTipColors.primary : JasTipColors.textMuted}
         />
       </TouchableOpacity>
 
-      {/* Tab 2: Live Trip */}
+      {/* Tab 2: Live Trip Penitip */}
       <TouchableOpacity
         style={styles.tabButton}
         onPress={() => router.replace('/(main)/live-trip' as Href)}
@@ -47,35 +94,16 @@ export function BottomNavBar() {
         />
       </TouchableOpacity>
 
-      {/* Tab 3: Tengah (Dashboard Jastiper vs Pesanan Saya) */}
+      {/* Tab 3: Pesanan Saya */}
       <TouchableOpacity
         style={styles.tabButton}
-        onPress={() => {
-          if (role === USER_ROLES.JASTIPER) {
-            router.replace('/(main)/dashboard-jastiper' as Href);
-          } else {
-            router.replace('/(main)/orders' as Href);
-          }
-        }}
+        onPress={() => router.replace('/(main)/orders' as Href)}
         activeOpacity={0.7}
       >
         <Ionicons
-          name={
-            role === USER_ROLES.JASTIPER
-              ? pathname.includes('dashboard')
-                ? 'briefcase'
-                : 'briefcase-outline'
-              : pathname.includes('orders')
-              ? 'receipt'
-              : 'receipt-outline'
-          }
+          name={pathname.includes('orders') ? 'receipt' : 'receipt-outline'}
           size={23}
-          color={
-            (role === USER_ROLES.JASTIPER && pathname.includes('dashboard')) ||
-            (role === USER_ROLES.PENITIP && pathname.includes('orders'))
-              ? JasTipColors.primary
-              : JasTipColors.textMuted
-          }
+          color={pathname.includes('orders') ? JasTipColors.primary : JasTipColors.textMuted}
         />
       </TouchableOpacity>
 

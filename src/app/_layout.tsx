@@ -61,6 +61,9 @@ function NavigationGate() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(main)" />
       <Stack.Screen name="product/[id]" />
+      <Stack.Screen name="trip/[id]" />
+      <Stack.Screen name="jastiper-trip/[id]" />
+      <Stack.Screen name="live-trip-map" />
       <Stack.Screen name="cart" />
       <Stack.Screen name="open-trip" />
       <Stack.Screen name="edit-trip" />

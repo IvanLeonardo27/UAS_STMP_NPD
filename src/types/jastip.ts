@@ -62,7 +62,21 @@ export interface Trip {
   tgl_berangkat: string;
   tgl_kembali: string;
   status: TripStatusValue;
+  jastiper_nama?: string;
+  item_count?: number;
   items?: Item[];
+}
+
+export interface PenitipLiveTrip {
+  trip_id: number;
+  nama_trip: string;
+  lokasi_tujuan: string;
+  tgl_berangkat: string;
+  tgl_kembali: string;
+  status: TripStatusValue;
+  jastiper_id: number;
+  jastiper_nama: string;
+  checkin_count: number;
 }
 
 export interface CustomRequest {
@@ -159,6 +173,7 @@ export interface WalletTransaction {
 export interface JastipReview {
   id: number;
   order_id: number;
+  trip_id?: number;
   order_code: string;
   penitip_nama: string;
   nama_trip: string;

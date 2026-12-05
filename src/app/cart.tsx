@@ -13,7 +13,7 @@ import {
 import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { CartItem } from '@/types/jastip';
-import { api } from '@/services/api';
+import { api, InactiveTripCheckoutError } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 import { Href, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -118,7 +118,17 @@ export default function CartScreen() {
           window.alert(`Checkout Berhasil!\n\nPesanan ${createdOrder.order_code} telah dibuat.`);
           router.replace('/(main)/orders' as Href);
         } catch (error: unknown) {
-          window.alert(getErrorMessage(error, 'Checkout gagal diproses.'));
+          if (error instanceof InactiveTripCheckoutError) {
+            const shouldRemove = window.confirm(
+              `${error.message}\n\nApakah kamu ingin menghapus item dari trip yang sudah tidak aktif tersebut dari keranjang?`
+            );
+            if (shouldRemove) {
+              const updatedCart = await api.removeItemsFromCart(error.invalidItemIds);
+              setCart(updatedCart);
+            }
+          } else {
+            window.alert(getErrorMessage(error, 'Checkout gagal diproses.'));
+          }
         } finally {
           setIsCheckingOut(false);
         }
@@ -143,7 +153,25 @@ export default function CartScreen() {
               },
             ]);
           } catch (error: unknown) {
-            Alert.alert('Gagal', getErrorMessage(error, 'Checkout gagal diproses.'));
+            if (error instanceof InactiveTripCheckoutError) {
+              Alert.alert(
+                'Trip Sudah Tidak Aktif',
+                `${error.message}\n\nHapus item tersebut dari keranjang agar kamu bisa melanjutkan checkout item lain?`,
+                [
+                  { text: 'Batal', style: 'cancel' },
+                  {
+                    text: 'Hapus Item Tidak Aktif',
+                    style: 'destructive',
+                    onPress: async () => {
+                      const updatedCart = await api.removeItemsFromCart(error.invalidItemIds);
+                      setCart(updatedCart);
+                    },
+                  },
+                ]
+              );
+            } else {
+              Alert.alert('Gagal', getErrorMessage(error, 'Checkout gagal diproses.'));
+            }
           } finally {
             setIsCheckingOut(false);
           }

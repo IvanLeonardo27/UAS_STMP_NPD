@@ -118,7 +118,7 @@ export default function ItemFormScreen() {
 
       if (Platform.OS === 'web') {
         window.alert('Barang berhasil disimpan dan ditambahkan ke trip.');
-        if (params.from === 'edit-trip' || params.from === 'open-trip') {
+        if (params.from === 'edit-trip' || params.from === 'open-trip' || params.from === 'jastiper-trip') {
           router.back();
         } else {
           router.replace('/(main)' as Href);
@@ -128,7 +128,7 @@ export default function ItemFormScreen() {
           {
             text: 'OK',
             onPress: () => {
-              if (params.from === 'edit-trip' || params.from === 'open-trip') {
+              if (params.from === 'edit-trip' || params.from === 'open-trip' || params.from === 'jastiper-trip') {
                 router.back();
               } else {
                 router.replace('/(main)' as Href);
@@ -159,7 +159,7 @@ export default function ItemFormScreen() {
         if (Platform.OS === 'web') {
           window.alert('Barang berhasil dihapus.');
         }
-        if (params.from === 'edit-trip' || params.from === 'open-trip') {
+        if (params.from === 'edit-trip' || params.from === 'open-trip' || params.from === 'jastiper-trip') {
           router.back();
         } else {
           router.replace('/(main)' as Href);

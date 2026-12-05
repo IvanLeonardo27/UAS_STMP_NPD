@@ -196,26 +196,13 @@ export default function EditTripScreen() {
             </View>
           </View>
 
-          {/* Status Trip Selector */}
-          <Text style={styles.fieldLabel}>Status trip</Text>
-          <View style={styles.statusRow}>
-            {([TRIP_STATUS.AKTIF, TRIP_STATUS.LIVE, TRIP_STATUS.SELESAI] as TripStatusValue[]).map(
-              (statusOption) => {
-                const isSelected = tripStatus === statusOption;
-                return (
-                  <TouchableOpacity
-                    key={statusOption}
-                    style={[styles.statusChip, isSelected && styles.statusChipActive]}
-                    onPress={() => setTripStatus(statusOption)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.statusChipText, isSelected && styles.statusChipTextActive]}>
-                      {statusOption}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              }
-            )}
+          {/* Status Trip (Read-Only, dikelola satu arah via tombol Mulai Live / Selesai) */}
+          <Text style={styles.fieldLabel}>Status trip saat ini</Text>
+          <View style={styles.statusReadonlyBox}>
+            <Text style={styles.statusReadonlyText}>{tripStatus}</Text>
+            <Text style={styles.statusReadonlyHint}>
+              Ubah status satu arah (Aktif → Live → Selesai) dari daftar atau detail trip.
+            </Text>
           </View>
 
           {/* Barang di Trip Ini */}
@@ -359,32 +346,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  statusRow: {
-    flexDirection: 'row',
-    gap: 8,
+  statusReadonlyBox: {
+    backgroundColor: '#EDF4F8',
+    borderRadius: 12,
+    padding: 12,
     marginBottom: 14,
   },
-  statusChip: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#D8E5ED',
-    backgroundColor: '#F7FAFC',
-    alignItems: 'center',
-  },
-  statusChipActive: {
-    backgroundColor: JasTipColors.primary,
-    borderColor: JasTipColors.primary,
-  },
-  statusChipText: {
+  statusReadonlyText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: JasTipColors.textSecondary,
+    fontWeight: '800',
+    color: JasTipColors.primary,
   },
-  statusChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+  statusReadonlyHint: {
+    fontSize: 11,
+    color: JasTipColors.textSecondary,
+    marginTop: 2,
   },
   itemsBox: {
     backgroundColor: '#F7FAFC',

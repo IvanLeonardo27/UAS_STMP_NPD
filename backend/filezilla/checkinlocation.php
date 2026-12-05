@@ -18,6 +18,33 @@ if ($tripId <= 0 || $jastiperId <= 0 || $locationName === '') {
     exit();
 }
 
+// Pastikan trip masih berstatus 'Live' sebelum check-in GPS
+$tripStatement = $dbConnection->prepare("SELECT status FROM trips WHERE id = ?");
+$tripStatement->bind_param("i", $tripId);
+$tripStatement->execute();
+$tripRow = $tripStatement->get_result()->fetch_assoc();
+$tripStatement->close();
+
+if (!$tripRow) {
+    http_response_code(404);
+    echo json_encode([
+        "result" => "error",
+        "message" => "Trip tidak ditemukan",
+    ]);
+    $dbConnection->close();
+    exit();
+}
+
+if ($tripRow['status'] !== 'Live') {
+    http_response_code(400);
+    echo json_encode([
+        "result" => "error",
+        "message" => "Check-in GPS hanya dapat dilakukan saat trip berstatus Live",
+    ]);
+    $dbConnection->close();
+    exit();
+}
+
 // Kolom waktu_checkin bertipe varchar(20) NOT NULL pada database kampus
 $sqlQuery = "INSERT INTO trip_checkins (trip_id, jastiper_id, nama_lokasi, latitude, longitude, foto_selfie_url, waktu_checkin)
              VALUES (?, ?, ?, ?, ?, ?, ?)";

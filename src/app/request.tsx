@@ -17,7 +17,7 @@ import { ImagePickerSheet } from '@/components/common/ImagePickerSheet';
 import { api } from '@/services/api';
 import { Trip } from '@/types/jastip';
 import { useAuth } from '@/context/AuthContext';
-import { Href, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PLACEHOLDER_IMAGE_URLS, UPLOAD_FOLDERS } from '@/constants/appConfig';
 import { TRIP_STATUS } from '@/constants/status';
@@ -26,9 +26,11 @@ import { getErrorMessage } from '@/utils/error';
 export default function RequestScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const params = useLocalSearchParams<{ tripId?: string; namaTrip?: string }>();
+  const lockedTripId = params.tripId ? Number(params.tripId) : null;
 
   const [activeTrips, setActiveTrips] = useState<Trip[]>([]);
-  const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
+  const [selectedTripId, setSelectedTripId] = useState<number | null>(lockedTripId);
   const [itemName, setItemName] = useState('');
   const [estimatedPriceText, setEstimatedPriceText] = useState('');
   const [notes, setNotes] = useState('');
@@ -41,13 +43,13 @@ export default function RequestScreen() {
     (async () => {
       try {
         const allTrips = await api.getTrips();
-        const openTrips = allTrips.filter(
-          (trip) => trip.status === TRIP_STATUS.LIVE || trip.status === TRIP_STATUS.AKTIF
-        );
+        const openTrips = allTrips.filter((trip) => trip.status === TRIP_STATUS.AKTIF);
         const usableTrips = openTrips.length > 0 ? openTrips : allTrips;
         if (isMounted) {
           setActiveTrips(usableTrips);
-          if (usableTrips.length > 0) {
+          if (lockedTripId) {
+            setSelectedTripId(lockedTripId);
+          } else if (usableTrips.length > 0) {
             setSelectedTripId(usableTrips[0].id);
           }
         }
@@ -58,7 +60,7 @@ export default function RequestScreen() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [lockedTripId]);
 
   const handleImageSelected = async (base64Data: string, localUri: string) => {
     setReferencePhotoUrl(localUri);
@@ -108,12 +110,27 @@ export default function RequestScreen() {
         window.alert(
           'Request Titipan Berhasil Dikirim!\n\nPermintaan titipan kamu sudah dikirim ke Jastiper. Setelah di-ACC oleh Jastiper, barang akan otomatis tayang di Katalog.'
         );
-        router.replace('/(main)' as Href);
+        if (lockedTripId) {
+          router.back();
+        } else {
+          router.replace('/(main)' as Href);
+        }
       } else {
         Alert.alert(
           'Request Dikirim!',
           'Permintaan titipan kamu telah diajukan ke Jastiper. Setelah di-ACC, barang akan otomatis tayang di Katalog.',
-          [{ text: 'Kembali ke Katalog', onPress: () => router.replace('/(main)' as Href) }]
+          [
+            {
+              text: 'OK',
+              onPress: () => {
+                if (lockedTripId) {
+                  router.back();
+                } else {
+                  router.replace('/(main)' as Href);
+                }
+              },
+            },
+          ]
         );
       }
     } catch (error: unknown) {
@@ -159,27 +176,40 @@ export default function RequestScreen() {
 
         {/* Form Container */}
         <View style={styles.formContainer}>
-          {activeTrips.length > 0 && (
+          {lockedTripId ? (
             <View style={{ marginBottom: 14 }}>
-              <Text style={styles.fieldLabel}>Pilih trip tujuan</Text>
-              <View style={styles.tripChipsWrap}>
-                {activeTrips.map((trip) => {
-                  const isSelected = trip.id === selectedTripId;
-                  return (
-                    <TouchableOpacity
-                      key={trip.id}
-                      style={[styles.tripChip, isSelected && styles.tripChipActive]}
-                      onPress={() => setSelectedTripId(trip.id)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[styles.tripChipText, isSelected && styles.tripChipTextActive]}>
-                        {trip.nama_trip}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              <Text style={styles.fieldLabel}>Trip tujuan</Text>
+              <View style={[styles.tripChip, styles.tripChipActive, { alignSelf: 'flex-start' }]}>
+                <Text style={[styles.tripChipText, styles.tripChipTextActive]}>
+                  {params.namaTrip ||
+                    activeTrips.find((t) => t.id === lockedTripId)?.nama_trip ||
+                    `Trip #${lockedTripId}`}
+                </Text>
               </View>
             </View>
+          ) : (
+            activeTrips.length > 0 && (
+              <View style={{ marginBottom: 14 }}>
+                <Text style={styles.fieldLabel}>Pilih trip tujuan</Text>
+                <View style={styles.tripChipsWrap}>
+                  {activeTrips.map((trip) => {
+                    const isSelected = trip.id === selectedTripId;
+                    return (
+                      <TouchableOpacity
+                        key={trip.id}
+                        style={[styles.tripChip, isSelected && styles.tripChipActive]}
+                        onPress={() => setSelectedTripId(trip.id)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.tripChipText, isSelected && styles.tripChipTextActive]}>
+                          {trip.nama_trip}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )
           )}
 
           <Text style={styles.fieldLabel}>Nama barang</Text>

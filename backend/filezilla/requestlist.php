@@ -1,14 +1,24 @@
 <?php
 require_once "connection.php";
 
+$tripId = isset($_GET['trip_id']) ? (int)$_GET['trip_id'] : 0;
 $jastiperId = isset($_GET['jastiper_id']) ? (int)$_GET['jastiper_id'] : 0;
 
-if ($jastiperId > 0) {
+if ($tripId > 0) {
     $sqlQuery = "SELECT r.*, u.nama AS pemohon_nama, t.nama_trip
                  FROM requests r
                  JOIN users u ON r.user_id = u.id
                  LEFT JOIN trips t ON r.trip_id = t.id
-                 WHERE t.user_id = ? OR r.trip_id IS NULL
+                 WHERE r.trip_id = ?
+                 ORDER BY r.id DESC";
+    $statement = $dbConnection->prepare($sqlQuery);
+    $statement->bind_param("i", $tripId);
+} elseif ($jastiperId > 0) {
+    $sqlQuery = "SELECT r.*, u.nama AS pemohon_nama, t.nama_trip
+                 FROM requests r
+                 JOIN users u ON r.user_id = u.id
+                 LEFT JOIN trips t ON r.trip_id = t.id
+                 WHERE t.user_id = ?
                  ORDER BY r.id DESC";
     $statement = $dbConnection->prepare($sqlQuery);
     $statement->bind_param("i", $jastiperId);

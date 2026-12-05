@@ -2,6 +2,7 @@
 require_once "connection.php";
 
 $itemId = isset($_GET['item_id']) ? (int)$_GET['item_id'] : 0;
+$tripId = isset($_GET['trip_id']) ? (int)$_GET['trip_id'] : 0;
 $searchKeyword = isset($_GET['search']) ? trim($_GET['search']) : '';
 $categoryFilter = isset($_GET['category']) ? trim($_GET['category']) : 'Semua';
 
@@ -50,24 +51,40 @@ if ($itemId > 0) {
     exit();
 }
 
-// Mode 2: Ambil daftar katalog aktif dengan pencarian dan filter multi-kategori
+// Mode 2: Ambil daftar barang katalog hanya dari trip berstatus 'Aktif'
 $sqlQuery = "SELECT i.id, i.trip_id, i.nama_barang, i.harga, i.stok, i.deskripsi, i.foto_url,
                     t.nama_trip, t.lokasi_tujuan, t.status AS trip_status,
                     t.tgl_berangkat, t.tgl_kembali,
                     u.id AS jastiper_id, u.nama AS jastiper_nama,
-                    GROUP_CONCAT(c.nama_kategori SEPARATOR ',') AS categories
+                    GROUP_CONCAT(DISTINCT c.nama_kategori SEPARATOR ',') AS categories
              FROM items i
              JOIN trips t ON i.trip_id = t.id
              JOIN users u ON t.user_id = u.id
              LEFT JOIN item_categories ic ON i.id = ic.item_id
              LEFT JOIN categories c ON ic.category_id = c.id
-             WHERE i.is_active = 1 AND t.status IN ('Aktif', 'Live') AND i.stok > 0";
+             WHERE i.is_active = 1 AND t.status = 'Aktif' AND i.stok > 0";
 
 $queryParams = [];
 $paramTypes = "";
 
+if ($tripId > 0) {
+    $sqlQuery .= " AND i.trip_id = ?";
+    $queryParams[] = $tripId;
+    $paramTypes .= "i";
+}
+
 if ($searchKeyword !== '') {
-    $sqlQuery .= " AND (i.nama_barang LIKE ? OR t.nama_trip LIKE ? OR t.lokasi_tujuan LIKE ? OR c.nama_kategori LIKE ?)";
+    $sqlQuery .= " AND (
+        i.nama_barang LIKE ?
+        OR t.nama_trip LIKE ?
+        OR t.lokasi_tujuan LIKE ?
+        OR EXISTS (
+            SELECT 1
+            FROM item_categories ic2
+            JOIN categories c2 ON ic2.category_id = c2.id
+            WHERE ic2.item_id = i.id AND c2.nama_kategori LIKE ?
+        )
+    )";
     $wildcardText = "%" . $searchKeyword . "%";
     $queryParams[] = $wildcardText;
     $queryParams[] = $wildcardText;

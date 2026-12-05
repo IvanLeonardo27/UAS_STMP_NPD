@@ -16,7 +16,54 @@ if ($penitipId <= 0 || !is_array($cartItems) || count($cartItems) === 0 || $tota
     exit();
 }
 
-// 1. Cek saldo penitip
+// 1. Validasi setiap barang pada keranjang: trip harus masih berstatus 'Aktif' dan stok mencukupi
+$validateItemStatement = $dbConnection->prepare(
+    "SELECT i.id, i.nama_barang, i.stok, i.is_active, t.status AS trip_status, t.nama_trip
+     FROM items i
+     JOIN trips t ON i.trip_id = t.id
+     WHERE i.id = ?"
+);
+
+$inactiveTripItemIds = [];
+$inactiveTripItemNames = [];
+
+foreach ($cartItems as $cartItem) {
+    $itemId = (int)($cartItem['item_id'] ?? 0);
+    $quantity = max(1, (int)($cartItem['qty'] ?? 1));
+
+    $validateItemStatement->bind_param("i", $itemId);
+    $validateItemStatement->execute();
+    $itemRow = $validateItemStatement->get_result()->fetch_assoc();
+
+    if (!$itemRow || (int)$itemRow['is_active'] !== 1 || $itemRow['trip_status'] !== 'Aktif') {
+        $inactiveTripItemIds[] = $itemId;
+        $inactiveTripItemNames[] = $itemRow ? $itemRow['nama_barang'] : ($cartItem['nama_barang'] ?? "Barang #$itemId");
+    } elseif ((int)$itemRow['stok'] < $quantity) {
+        $validateItemStatement->close();
+        http_response_code(400);
+        echo json_encode([
+            "result" => "error",
+            "message" => "Stok untuk \"{$itemRow['nama_barang']}\" tidak mencukupi (tersisa {$itemRow['stok']}).",
+        ]);
+        $dbConnection->close();
+        exit();
+    }
+}
+$validateItemStatement->close();
+
+if (count($inactiveTripItemIds) > 0) {
+    http_response_code(400);
+    $namesText = implode(", ", $inactiveTripItemNames);
+    echo json_encode([
+        "result" => "error",
+        "message" => "Barang berikut berasal dari trip yang sudah tidak Aktif (Live/Selesai) dan tidak dapat di-checkout: $namesText.",
+        "invalid_item_ids" => $inactiveTripItemIds,
+    ]);
+    $dbConnection->close();
+    exit();
+}
+
+// 2. Cek saldo penitip
 $buyerStatement = $dbConnection->prepare("SELECT saldo FROM users WHERE id = ?");
 $buyerStatement->bind_param("i", $penitipId);
 $buyerStatement->execute();
@@ -36,13 +83,13 @@ if (!$buyerRow || (float)$buyerRow['saldo'] < $totalAmount) {
 $dbConnection->begin_transaction();
 
 try {
-    // 2. Potong saldo penitip (Escrow)
+    // 3. Potong saldo penitip (Escrow)
     $deductStatement = $dbConnection->prepare("UPDATE users SET saldo = saldo - ? WHERE id = ?");
     $deductStatement->bind_param("di", $totalAmount, $penitipId);
     $deductStatement->execute();
     $deductStatement->close();
 
-    // 3. Ambil jastiper_id dan nama_trip dari barang pertama pada keranjang
+    // 4. Ambil jastiper_id dan nama_trip dari barang pertama pada keranjang
     $firstItemId = (int)($cartItems[0]['item_id'] ?? 0);
     $tripLookupQuery = "SELECT t.user_id AS jastiper_id, t.nama_trip, u.nama AS jastiper_nama
                         FROM items i
@@ -63,7 +110,7 @@ try {
     $tripName = $tripInfoRow['nama_trip'];
     $jastiperName = $tripInfoRow['jastiper_nama'];
 
-    // 4. Buat header pesanan di tabel orders
+    // 5. Buat header pesanan di tabel orders
     $orderCode = "JTG-" . str_pad((string)random_int(100, 9999), 4, "0", STR_PAD_LEFT);
     $orderStatement = $dbConnection->prepare(
         "INSERT INTO orders (order_code, penitip_id, jastiper_id, total_harga, status)
@@ -74,7 +121,7 @@ try {
     $orderId = (int)$orderStatement->insert_id;
     $orderStatement->close();
 
-    // 5. Simpan rincian barang ke order_details dan kurangi stok items
+    // 6. Simpan rincian barang ke order_details dan kurangi stok items
     $itemLookupStatement = $dbConnection->prepare("SELECT nama_barang, harga FROM items WHERE id = ?");
     $insertDetailStatement = $dbConnection->prepare(
         "INSERT INTO order_details (order_id, item_id, nama_barang, harga, qty, subtotal)
@@ -123,7 +170,7 @@ try {
     $insertDetailStatement->close();
     $reduceStockStatement->close();
 
-    // 6. Ambil saldo penitip terbaru
+    // 7. Ambil saldo penitip terbaru
     $newSaldoStatement = $dbConnection->prepare("SELECT saldo FROM users WHERE id = ?");
     $newSaldoStatement->bind_param("i", $penitipId);
     $newSaldoStatement->execute();

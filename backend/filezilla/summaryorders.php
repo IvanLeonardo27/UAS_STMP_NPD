@@ -1,51 +1,21 @@
 <?php
 require_once "connection.php";
 
+$tripId = isset($_GET['trip_id']) ? (int)$_GET['trip_id'] : 0;
 $jastiperId = isset($_GET['jastiper_id']) ? (int)$_GET['jastiper_id'] : 0;
-$tripFilter = isset($_GET['trip_filter']) ? trim($_GET['trip_filter']) : 'Semua';
 
-$baseWhere = "WHERE o.status <> 'Selesai'";
-$baseParams = [];
-$baseTypes = "";
+$summaryWhere = "WHERE o.status <> 'Selesai'";
+$summaryParams = [];
+$summaryTypes = "";
 
-if ($jastiperId > 0) {
-    $baseWhere .= " AND o.jastiper_id = ?";
-    $baseParams[] = $jastiperId;
-    $baseTypes .= "i";
-}
-
-// 1. Ambil daftar nama trip yang punya pesanan aktif (lewat order_details -> items -> trips)
-$tripsQuery = "SELECT DISTINCT t.nama_trip
-               FROM order_details od
-               JOIN orders o ON od.order_id = o.id
-               JOIN items i ON od.item_id = i.id
-               JOIN trips t ON i.trip_id = t.id
-               $baseWhere";
-
-$tripsStatement = $dbConnection->prepare($tripsQuery);
-if (!empty($baseParams)) {
-    $tripsStatement->bind_param($baseTypes, ...$baseParams);
-}
-$tripsStatement->execute();
-$tripsResult = $tripsStatement->get_result();
-
-$availableTrips = [];
-while ($tripRow = $tripsResult->fetch_assoc()) {
-    if (!empty($tripRow['nama_trip'])) {
-        $availableTrips[] = $tripRow['nama_trip'];
-    }
-}
-$tripsStatement->close();
-
-// 2. Ambil rekap kuantitas barang aktif per nama_barang
-$summaryWhere = $baseWhere;
-$summaryParams = $baseParams;
-$summaryTypes = $baseTypes;
-
-if ($tripFilter !== '' && $tripFilter !== 'Semua') {
-    $summaryWhere .= " AND t.nama_trip LIKE ?";
-    $summaryParams[] = "%" . $tripFilter . "%";
-    $summaryTypes .= "s";
+if ($tripId > 0) {
+    $summaryWhere .= " AND i.trip_id = ?";
+    $summaryParams[] = $tripId;
+    $summaryTypes .= "i";
+} elseif ($jastiperId > 0) {
+    $summaryWhere .= " AND o.jastiper_id = ?";
+    $summaryParams[] = $jastiperId;
+    $summaryTypes .= "i";
 }
 
 $summaryQuery = "SELECT od.nama_barang,
@@ -59,8 +29,8 @@ $summaryQuery = "SELECT od.nama_barang,
                  FROM order_details od
                  JOIN orders o ON od.order_id = o.id
                  JOIN users u ON o.penitip_id = u.id
-                 LEFT JOIN items i ON od.item_id = i.id
-                 LEFT JOIN trips t ON i.trip_id = t.id
+                 JOIN items i ON od.item_id = i.id
+                 JOIN trips t ON i.trip_id = t.id
                  $summaryWhere
                  GROUP BY od.nama_barang
                  ORDER BY total_qty DESC";
@@ -86,7 +56,7 @@ echo json_encode([
     "data" => [
         "total_barang" => $totalItems,
         "summary_list" => $summaryList,
-        "available_trips" => $availableTrips,
+        "available_trips" => [],
     ],
 ]);
 
