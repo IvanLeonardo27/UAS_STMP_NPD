@@ -34,12 +34,27 @@ if ($decodedImage === false) {
     exit();
 }
 
-$targetDirectory = __DIR__ . "/images/" . $folderId . "/";
-if (!file_exists($targetDirectory)) {
-    mkdir($targetDirectory, 0777, true);
+$baseImagesDir = __DIR__ . "/images/";
+if (!file_exists($baseImagesDir)) {
+    @mkdir($baseImagesDir, 0777, true);
 }
 
-$fileName = time() . ".png";
+$targetDirectory = $baseImagesDir . $folderId . "/";
+if (!file_exists($targetDirectory)) {
+    @mkdir($targetDirectory, 0777, true);
+}
+
+if (!is_dir($targetDirectory) || !is_writable($targetDirectory)) {
+    http_response_code(500);
+    echo json_encode([
+        "result" => "error",
+        "message" => "Folder images/ di server belum memiliki izin tulis (set chmod 777 pada folder images di FileZilla).",
+    ]);
+    $dbConnection->close();
+    exit();
+}
+
+$fileName = time() . "_" . mt_rand(1000, 9999) . ".png";
 $filePath = $targetDirectory . $fileName;
 
 if (file_put_contents($filePath, $decodedImage) !== false) {

@@ -29,6 +29,15 @@ if ($itemId <= 0 && $tripId <= 0) {
     exit();
 }
 
+if (strpos($photoUrl, 'data:image/') === 0 || strlen($photoUrl) > 255) {
+    http_response_code(400);
+    echo json_encode([
+        "result" => "error",
+        "message" => "URL foto terlalu panjang (maksimal 255 karakter). Pastikan upload gambar ke server berhasil.",
+    ]);
+    exit();
+}
+
 $categoryNames = json_decode($categoriesJson, true);
 if (!is_array($categoryNames) || count($categoryNames) === 0) {
     $categoryNames = ['Kuliner'];

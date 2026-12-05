@@ -18,6 +18,15 @@ if ($tripId <= 0 || $jastiperId <= 0 || $locationName === '') {
     exit();
 }
 
+if (strpos($selfiePhotoUrl, 'data:image/') === 0 || strlen($selfiePhotoUrl) > 255) {
+    http_response_code(400);
+    echo json_encode([
+        "result" => "error",
+        "message" => "URL foto selfie terlalu panjang (maksimal 255 karakter). Pastikan upload gambar ke server berhasil.",
+    ]);
+    exit();
+}
+
 // Pastikan trip masih berstatus 'Live' sebelum check-in GPS
 $tripStatement = $dbConnection->prepare("SELECT status FROM trips WHERE id = ?");
 $tripStatement->bind_param("i", $tripId);
