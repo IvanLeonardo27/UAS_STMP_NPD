@@ -86,6 +86,40 @@ export default function OrdersScreen() {
     loadOrders();
   };
 
+  const handleConfirmArrived = async (orderId: number) => {
+    const executeArrived = async () => {
+      setProcessingOrderId(orderId);
+      try {
+        await api.updateOrderStatus(orderId, ORDER_STATUS.TIBA);
+        await loadOrders();
+        if (Platform.OS === 'web') {
+          window.alert('Status diperbarui menjadi Tiba! Silakan cek barang lalu tekan "Selesaikan Pesanan".');
+        } else {
+          Alert.alert('Barang Tiba', 'Status pesanan berubah menjadi Tiba. Silakan cek barang lalu tekan "Selesaikan Pesanan".');
+        }
+      } catch (error: unknown) {
+        const msg = getErrorMessage(error, 'Gagal memperbarui status tiba.');
+        if (Platform.OS === 'web') window.alert(msg);
+        else Alert.alert('Gagal', msg);
+      } finally {
+        setProcessingOrderId(null);
+      }
+    };
+
+    const confirmText = 'Apakah barang titipan sudah tiba di tanganmu?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(confirmText)) {
+        await executeArrived();
+      }
+      return;
+    }
+
+    Alert.alert('Konfirmasi Barang Tiba', confirmText, [
+      { text: 'Batal', style: 'cancel' },
+      { text: 'Ya, Sudah Tiba', onPress: executeArrived },
+    ]);
+  };
+
   const handleConfirmReceived = async (orderId: number) => {
     if (Platform.OS === 'web') {
       const isConfirmed = window.confirm(
@@ -335,6 +369,25 @@ export default function OrdersScreen() {
                   </TouchableOpacity>
                 )}
 
+                {/* Confirm Arrived Button (Only when status is Dikirim) */}
+                {order.status === ORDER_STATUS.DIKIRIM && (
+                  <TouchableOpacity
+                    style={styles.confirmBtn}
+                    onPress={() => handleConfirmArrived(order.id)}
+                    disabled={processingOrderId === order.id}
+                    activeOpacity={0.8}
+                  >
+                    {processingOrderId === order.id ? (
+                      <ActivityIndicator color="#5C4505" />
+                    ) : (
+                      <>
+                        <Ionicons name="cube-outline" size={18} color="#5C4505" style={{ marginRight: 6 }} />
+                        <Text style={styles.confirmBtnText}>Konfirmasi barang sudah tiba</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                )}
+
                 {/* Confirm Received Button (Only when status is Tiba) */}
                 {order.status === ORDER_STATUS.TIBA && (
                   <TouchableOpacity
@@ -348,7 +401,7 @@ export default function OrdersScreen() {
                     ) : (
                       <>
                         <Ionicons name="checkmark-done" size={18} color="#5C4505" style={{ marginRight: 6 }} />
-                        <Text style={styles.confirmBtnText}>Konfirmasi terima barang</Text>
+                        <Text style={styles.confirmBtnText}>Selesaikan pesanan</Text>
                       </>
                     )}
                   </TouchableOpacity>

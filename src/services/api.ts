@@ -1391,6 +1391,29 @@ class JastipApiService {
     }
   }
 
+  async updateOrderStatus(orderId: number, nextStatus: UpdatableOrderItemStatus): Promise<void> {
+    try {
+      await fetchFromPhpServer('updateorderstatus.php', 'POST', {
+        order_id: String(orderId),
+        status: nextStatus,
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
+      if (!rawOrders) return;
+
+      const orders: Order[] = JSON.parse(rawOrders) as Order[];
+      const target = orders.find((order) => order.id === orderId);
+      if (target && target.status !== ORDER_STATUS.SELESAI) {
+        target.status = nextStatus;
+        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+      }
+    }
+  }
+
   // =========================================================================
   // 8. LIVE TRIP GPS CHECK-IN (checkinlist.php, checkinlocation.php)
   // =========================================================================

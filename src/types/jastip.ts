@@ -157,6 +157,7 @@ export interface OrderSummaryItem {
 export interface OrderSummaryResponse {
   total_barang: number;
   summary_list: OrderSummaryItem[];
+  orders_list?: Order[];
   available_trips: string[];
 }
 

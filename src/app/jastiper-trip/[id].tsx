@@ -22,6 +22,7 @@ import { HeaderBar } from '@/components/common/HeaderBar';
 import {
   CustomRequest,
   JastipReview,
+  Order,
   OrderSummaryResponse,
   Trip,
 } from '@/types/jastip';
@@ -36,9 +37,7 @@ import {
 import {
   ORDER_STATUS,
   REQUEST_STATUS,
-  SUMMARY_STATUS,
   TRIP_STATUS,
-  UpdatableOrderItemStatus,
 } from '@/constants/status';
 import { getErrorMessage } from '@/utils/error';
 
@@ -61,6 +60,7 @@ export default function JastiperTripDetailScreen() {
   const [summaryData, setSummaryData] = useState<OrderSummaryResponse>({
     total_barang: 0,
     summary_list: [],
+    orders_list: [],
     available_trips: [],
   });
   const [reviews, setReviews] = useState<JastipReview[]>([]);
@@ -212,21 +212,28 @@ export default function JastiperTripDetailScreen() {
     ]);
   };
 
-  // --- SUMMARY STATUS HANDLER ---
-  const handleUpdateItemStatus = (itemName: string, nextStatus: UpdatableOrderItemStatus) => {
-    const executeUpdate = async () => {
-      await api.updateItemStatus(itemName, nextStatus, user?.id);
-      await loadTripDetailData();
+  // --- SUMMARY ORDER STATUS HANDLER ---
+  const handleShipOrder = (order: Order) => {
+    const executeShip = async () => {
+      try {
+        await api.updateOrderStatus(order.id, ORDER_STATUS.DIKIRIM);
+        await loadTripDetailData();
+      } catch (error: unknown) {
+        const msg = getErrorMessage(error, 'Gagal mengubah status pesanan.');
+        if (Platform.OS === 'web') window.alert(msg);
+        else Alert.alert('Gagal', msg);
+      }
     };
+    const confirmMsg = `Tandai pesanan ${order.order_code} milik ${order.penitip_nama ?? 'Penitip'} sebagai Dikirim?`;
     if (Platform.OS === 'web') {
-      if (window.confirm(`Tandai barang "${itemName}" sebagai ${nextStatus}?`)) {
-        executeUpdate();
+      if (window.confirm(confirmMsg)) {
+        executeShip();
       }
       return;
     }
-    Alert.alert('Perbarui Status', `Tandai barang "${itemName}" sebagai ${nextStatus}?`, [
+    Alert.alert('Kirim Pesanan', confirmMsg, [
       { text: 'Batal', style: 'cancel' },
-      { text: `Ya, ${nextStatus}`, onPress: executeUpdate },
+      { text: 'Ya, Kirim', onPress: executeShip },
     ]);
   };
 
@@ -654,10 +661,11 @@ export default function JastiperTripDetailScreen() {
               </Text>
             </View>
 
+            <Text style={styles.sectionLabel}>Jumlah per Item yang Dibeli</Text>
             {summaryData.summary_list.length === 0 ? (
               <View style={styles.emptyBox}>
-                <Ionicons name="receipt-outline" size={40} color={JasTipColors.textMuted} />
-                <Text style={styles.emptyTitle}>Belum ada pesanan aktif di trip ini</Text>
+                <Ionicons name="cube-outline" size={36} color={JasTipColors.textMuted} />
+                <Text style={styles.emptyTitle}>Belum ada item yang dipesan di trip ini</Text>
               </View>
             ) : (
               summaryData.summary_list.map((summaryItem, idx) => (
@@ -665,33 +673,68 @@ export default function JastiperTripDetailScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemTitle}>{summaryItem.nama_barang}</Text>
                     <Text style={styles.itemSub}>Pemesan: {summaryItem.pemesan}</Text>
-                    <Text style={styles.summaryStatus}>Status: {summaryItem.status}</Text>
                   </View>
-                  <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                    <Text style={styles.qtyBadge}>{summaryItem.total_qty}x</Text>
-                    {summaryItem.status === SUMMARY_STATUS.PERLU_DIBELI && (
-                      <TouchableOpacity
-                        style={styles.statusBtnPrimary}
-                        onPress={() =>
-                          handleUpdateItemStatus(summaryItem.nama_barang, ORDER_STATUS.DIBELI)
-                        }
-                      >
-                        <Text style={styles.statusBtnPrimaryText}>Tandai Dibeli</Text>
-                      </TouchableOpacity>
-                    )}
-                    {summaryItem.status === ORDER_STATUS.DIBELI && (
-                      <TouchableOpacity
-                        style={styles.statusBtnGreen}
-                        onPress={() =>
-                          handleUpdateItemStatus(summaryItem.nama_barang, ORDER_STATUS.TIBA)
-                        }
-                      >
-                        <Text style={styles.statusBtnGreenText}>Tandai Tiba</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  <Text style={styles.qtyBadge}>{summaryItem.total_qty}x</Text>
                 </View>
               ))
+            )}
+
+            <Text style={[styles.sectionLabel, { marginTop: 18 }]}>Daftar per Order</Text>
+            {!summaryData.orders_list || summaryData.orders_list.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Ionicons name="receipt-outline" size={40} color={JasTipColors.textMuted} />
+                <Text style={styles.emptyTitle}>Belum ada order di trip ini</Text>
+              </View>
+            ) : (
+              summaryData.orders_list.map((order) => {
+                const totalItemQty = (order.details ?? []).reduce((sum, d) => sum + d.qty, 0);
+                const canShip =
+                  order.status === ORDER_STATUS.DIPESAN || order.status === ORDER_STATUS.DIBELI;
+
+                return (
+                  <View key={order.id} style={styles.orderCard}>
+                    <View style={styles.orderHeader}>
+                      <View>
+                        <Text style={styles.orderCodeText}>{order.order_code}</Text>
+                        <Text style={styles.itemSub}>
+                          Pembeli: {order.penitip_nama ?? 'Penitip'} · {totalItemQty} item
+                        </Text>
+                      </View>
+                      <View style={styles.orderStatusPill}>
+                        <Text style={styles.orderStatusText}>{order.status}</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.orderDetailsList}>
+                      {(order.details ?? []).map((detail) => (
+                        <View key={detail.id} style={styles.orderDetailRow}>
+                          <Text style={styles.orderDetailName}>
+                            {detail.qty}x {detail.nama_barang}
+                          </Text>
+                          <Text style={styles.orderDetailMeta}>
+                            Rp {Number(detail.subtotal).toLocaleString('id-ID')}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    <View style={styles.orderFooter}>
+                      <Text style={styles.orderTotalText}>
+                        Total: Rp {Number(order.total_harga).toLocaleString('id-ID')}
+                      </Text>
+                      {canShip && (
+                        <TouchableOpacity
+                          style={styles.shipOrderBtn}
+                          onPress={() => handleShipOrder(order)}
+                        >
+                          <Ionicons name="paper-plane-outline" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                          <Text style={styles.shipOrderBtnText}>Kirim Pesanan</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                );
+              })
             )}
           </View>
         )}
@@ -1082,6 +1125,64 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   statusBtnGreenText: { fontSize: 11, fontWeight: '700', color: '#137333' },
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JasTipColors.text,
+    marginBottom: 8,
+  },
+  orderCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E2ECF2',
+  },
+  orderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 10,
+  },
+  orderCodeText: { fontSize: 14, fontWeight: '800', color: JasTipColors.text },
+  orderStatusPill: {
+    backgroundColor: '#EDF4F8',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  orderStatusText: { fontSize: 11, fontWeight: '700', color: JasTipColors.primary },
+  orderDetailsList: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: '#F0F5F9',
+    paddingVertical: 8,
+    marginBottom: 10,
+    gap: 4,
+  },
+  orderDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  orderDetailName: { fontSize: 12, fontWeight: '600', color: JasTipColors.text, flex: 1 },
+  orderDetailMeta: { fontSize: 12, color: JasTipColors.textSecondary, fontWeight: '600' },
+  orderFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  orderTotalText: { fontSize: 13, fontWeight: '800', color: JasTipColors.text },
+  shipOrderBtn: {
+    backgroundColor: JasTipColors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  shipOrderBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   ratingHero: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
