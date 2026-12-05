@@ -105,6 +105,8 @@ CREATE TABLE `orders` (
   `total_harga` decimal(12,2) NOT NULL,
   `status` enum('Dipesan','Dibeli','Dikirim','Tiba','Selesai') NOT NULL DEFAULT 'Dipesan',
   `is_saldo_released` tinyint(1) NOT NULL DEFAULT '0',
+  `ratings` tinyint(1) DEFAULT NULL,
+  `komentar` text,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -112,8 +114,8 @@ CREATE TABLE `orders` (
 -- Dumping data for table `orders`
 --
 
-INSERT INTO `orders` (`id`, `order_code`, `penitip_id`, `jastiper_id`, `total_harga`, `status`, `is_saldo_released`, `created_at`) VALUES
-(1, 'JTG-0142', 2, 1, 290000.00, 'Tiba', 0, '2026-11-26 09:52:01');
+INSERT INTO `orders` (`id`, `order_code`, `penitip_id`, `jastiper_id`, `total_harga`, `status`, `is_saldo_released`, `ratings`, `komentar`, `created_at`) VALUES
+(1, 'JTG-0142', 2, 1, 290000.00, 'Tiba', 0, NULL, NULL, '2026-11-26 09:52:01');
 
 -- --------------------------------------------------------
 

@@ -3,20 +3,12 @@ import { ORDER_STATUS, REQUEST_STATUS, TRIP_STATUS, USER_ROLES } from '@/constan
 // Konfigurasi utama Web Service JasTipGo (ubah NRP / URL di sini jika pindah server)
 export const API_BASE_URL = 'https://ubaya.fun/react/160423189/file';
 export const REQUEST_TIMEOUT_MS = 10000;
-export const ENABLE_OFFLINE_FALLBACK = false;
 
-// Key penyimpanan lokal AsyncStorage
+// Key penyimpanan lokal AsyncStorage (hanya untuk sesi login, keranjang belanja, dan log transaksi dompet)
 export const STORAGE_KEYS = {
   USER_SESSION: 'jastipgo_user_session',
-  USERS: 'jastipgo_users',
-  ITEMS: 'jastipgo_items',
-  TRIPS: 'jastipgo_trips',
-  REQUESTS: 'jastipgo_requests',
   CART: 'jastipgo_cart',
-  ORDERS: 'jastipgo_orders',
-  CHECKINS: 'jastipgo_checkins',
   TRANSACTIONS: 'jastipgo_transactions',
-  REVIEWS: 'jastipgo_reviews',
 } as const;
 
 export const ALL_FILTER_OPTION = 'Semua' as const;

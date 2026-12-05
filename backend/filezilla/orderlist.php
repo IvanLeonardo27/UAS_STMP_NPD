@@ -61,6 +61,8 @@ while ($orderRow = $orderResult->fetch_assoc()) {
     $orderRow['jastiper_id'] = (int)$orderRow['jastiper_id'];
     $orderRow['total_harga'] = (float)$orderRow['total_harga'];
     $orderRow['is_saldo_released'] = (int)$orderRow['is_saldo_released'];
+    $orderRow['rating'] = isset($orderRow['ratings']) ? (int)$orderRow['ratings'] : null;
+    $orderRow['review_comment'] = isset($orderRow['komentar']) ? $orderRow['komentar'] : null;
 
     $detailStatement->bind_param("i", $currentOrderId);
     $detailStatement->execute();
