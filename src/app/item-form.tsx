@@ -23,7 +23,6 @@ import {
   DEFAULT_FALLBACK_ITEM_STOCK,
   DEFAULT_ITEM_STOCK,
   PLACEHOLDER_IMAGE_URLS,
-  UPLOAD_FOLDERS,
 } from '@/constants/appConfig';
 import { getErrorMessage } from '@/utils/error';
 
@@ -68,7 +67,7 @@ export default function ItemFormScreen() {
   );
   const [isPickerVisible, setIsPickerVisible] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [pendingImageBase64, setPendingImageBase64] = useState<string | null>(null);
 
   const toggleCategory = (categoryName: string) => {
     setSelectedCategories((prevCategories) =>
@@ -78,32 +77,12 @@ export default function ItemFormScreen() {
     );
   };
 
-  const handleImageSelected = async (base64Data: string, localUri: string) => {
-    const previousUrl = photoUrl;
+  const handleImageSelected = (base64Data: string, localUri: string) => {
     setPhotoUrl(localUri);
-    setIsUploadingImage(true);
-    try {
-      const uploadedUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.ITEMS, base64Data);
-      setPhotoUrl(uploadedUrl);
-    } catch (error: unknown) {
-      setPhotoUrl(previousUrl);
-      const errMsg = getErrorMessage(error, 'Gagal mengupload gambar ke server.');
-      if (Platform.OS === 'web') window.alert(errMsg);
-      else Alert.alert('Upload Gambar Gagal', errMsg);
-    } finally {
-      setIsUploadingImage(false);
-    }
+    setPendingImageBase64(base64Data || null);
   };
 
   const handleSave = async () => {
-    if (isUploadingImage) {
-      Alert.alert('Tunggu Sebentar', 'Gambar masih dalam proses upload ke server.');
-      return;
-    }
-    if (photoUrl.startsWith('blob:') || photoUrl.startsWith('file:')) {
-      Alert.alert('Upload Gambar Gagal', 'Gambar belum berhasil diupload ke server. Silakan pilih ulang gambar.');
-      return;
-    }
     if (!itemName.trim()) {
       Alert.alert('Perhatian', 'Nama barang wajib diisi.');
       return;
@@ -118,19 +97,53 @@ export default function ItemFormScreen() {
 
     setIsSaving(true);
     try {
-      await api.saveItem({
-        id: params.itemId ? Number(params.itemId) : undefined,
-        trip_id: params.tripId ? Number(params.tripId) : undefined,
-        nama_trip: params.namaTrip,
-        nama_barang: itemName.trim(),
-        harga: parsedPrice,
-        stok: parsedStock || DEFAULT_FALLBACK_ITEM_STOCK,
-        deskripsi: description.trim(),
-        foto_url: photoUrl || PLACEHOLDER_IMAGE_URLS.item,
-        category_list: selectedCategories.length > 0 ? selectedCategories : [APP_CATEGORIES[0]],
-        jastiper_id: user?.id,
-        jastiper_nama: user?.nama,
-      });
+      const existingItemId = params.itemId ? Number(params.itemId) : undefined;
+      const categoriesToSave = selectedCategories.length > 0 ? selectedCategories : [APP_CATEGORIES[0]];
+      const safeInitialPhoto =
+        photoUrl && !photoUrl.startsWith('blob:') && !photoUrl.startsWith('file:')
+          ? photoUrl
+          : PLACEHOLDER_IMAGE_URLS.item;
+
+      if (pendingImageBase64 && existingItemId) {
+        const uploadedUrl = await api.uploadBase64Image(String(existingItemId), pendingImageBase64);
+        await api.saveItem({
+          id: existingItemId,
+          trip_id: params.tripId ? Number(params.tripId) : undefined,
+          nama_trip: params.namaTrip,
+          nama_barang: itemName.trim(),
+          harga: parsedPrice,
+          stok: parsedStock || DEFAULT_FALLBACK_ITEM_STOCK,
+          deskripsi: description.trim(),
+          foto_url: uploadedUrl,
+          category_list: categoriesToSave,
+          jastiper_id: user?.id,
+          jastiper_nama: user?.nama,
+        });
+      } else {
+        const savedItem = await api.saveItem({
+          id: existingItemId,
+          trip_id: params.tripId ? Number(params.tripId) : undefined,
+          nama_trip: params.namaTrip,
+          nama_barang: itemName.trim(),
+          harga: parsedPrice,
+          stok: parsedStock || DEFAULT_FALLBACK_ITEM_STOCK,
+          deskripsi: description.trim(),
+          foto_url: safeInitialPhoto,
+          category_list: categoriesToSave,
+          jastiper_id: user?.id,
+          jastiper_nama: user?.nama,
+        });
+
+        if (pendingImageBase64) {
+          const uploadedUrl = await api.uploadBase64Image(String(savedItem.id), pendingImageBase64);
+          await api.saveItem({
+            ...savedItem,
+            id: savedItem.id,
+            foto_url: uploadedUrl,
+            category_list: categoriesToSave,
+          });
+        }
+      }
 
       if (Platform.OS === 'web') {
         window.alert('Barang berhasil disimpan dan ditambahkan ke trip.');
