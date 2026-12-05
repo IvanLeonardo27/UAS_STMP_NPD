@@ -62,17 +62,34 @@ export default function RequestScreen() {
     };
   }, [lockedTripId]);
 
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+
   const handleImageSelected = async (base64Data: string, localUri: string) => {
+    const previousUrl = referencePhotoUrl;
     setReferencePhotoUrl(localUri);
+    setIsUploadingImage(true);
     try {
       const uploadedUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.REQUESTS, base64Data);
       setReferencePhotoUrl(uploadedUrl);
     } catch (error: unknown) {
-      console.warn('Upload error:', getErrorMessage(error, 'Failed to upload reference image'));
+      setReferencePhotoUrl(previousUrl);
+      const errMsg = getErrorMessage(error, 'Gagal mengupload gambar referensi ke server.');
+      if (Platform.OS === 'web') window.alert(errMsg);
+      else Alert.alert('Upload Gambar Gagal', errMsg);
+    } finally {
+      setIsUploadingImage(false);
     }
   };
 
   const handleSubmit = async () => {
+    if (isUploadingImage) {
+      Alert.alert('Tunggu Sebentar', 'Gambar masih dalam proses upload ke server.');
+      return;
+    }
+    if (referencePhotoUrl.startsWith('blob:') || referencePhotoUrl.startsWith('file:')) {
+      Alert.alert('Upload Gambar Gagal', 'Gambar belum berhasil diupload ke server. Silakan pilih ulang gambar.');
+      return;
+    }
     if (!user) {
       Alert.alert('Sesi berakhir', 'Silakan login kembali untuk mengirim request.');
       return;

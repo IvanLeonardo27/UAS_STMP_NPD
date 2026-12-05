@@ -68,6 +68,7 @@ export default function ItemFormScreen() {
   );
   const [isPickerVisible, setIsPickerVisible] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   const toggleCategory = (categoryName: string) => {
     setSelectedCategories((prevCategories) =>
@@ -78,16 +79,31 @@ export default function ItemFormScreen() {
   };
 
   const handleImageSelected = async (base64Data: string, localUri: string) => {
+    const previousUrl = photoUrl;
     setPhotoUrl(localUri);
+    setIsUploadingImage(true);
     try {
       const uploadedUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.ITEMS, base64Data);
       setPhotoUrl(uploadedUrl);
     } catch (error: unknown) {
-      console.warn('Upload error:', getErrorMessage(error, 'Failed to upload item image'));
+      setPhotoUrl(previousUrl);
+      const errMsg = getErrorMessage(error, 'Gagal mengupload gambar ke server.');
+      if (Platform.OS === 'web') window.alert(errMsg);
+      else Alert.alert('Upload Gambar Gagal', errMsg);
+    } finally {
+      setIsUploadingImage(false);
     }
   };
 
   const handleSave = async () => {
+    if (isUploadingImage) {
+      Alert.alert('Tunggu Sebentar', 'Gambar masih dalam proses upload ke server.');
+      return;
+    }
+    if (photoUrl.startsWith('blob:') || photoUrl.startsWith('file:')) {
+      Alert.alert('Upload Gambar Gagal', 'Gambar belum berhasil diupload ke server. Silakan pilih ulang gambar.');
+      return;
+    }
     if (!itemName.trim()) {
       Alert.alert('Perhatian', 'Nama barang wajib diisi.');
       return;

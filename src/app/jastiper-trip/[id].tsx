@@ -353,6 +353,8 @@ export default function JastiperTripDetailScreen() {
       let uploadedSelfieUrl = selfieUri;
       if (selfieBase64) {
         uploadedSelfieUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.CHECKINS, selfieBase64);
+      } else if (uploadedSelfieUrl.startsWith('blob:') || uploadedSelfieUrl.startsWith('file:')) {
+        throw new Error('Data foto selfie tidak lengkap untuk diupload ke server. Silakan ambil foto ulang.');
       }
 
       await api.createCheckin({
