@@ -20,11 +20,13 @@ import { api } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
+import { ORDER_STATUS } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
-const ORDER_STEPS = ['Dipesan', 'Dibeli', 'Dikirim', 'Tiba'];
+const ORDER_STEPS = [ORDER_STATUS.DIPESAN, ORDER_STATUS.DIBELI, ORDER_STATUS.DIKIRIM, ORDER_STATUS.TIBA];
 
 export default function OrdersScreen() {
-  const { refreshUser } = useAuth();
+  const { user, role, refreshUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'ongoing' | 'history'>('ongoing');
   const [orders, setOrders] = useState<Order[]>([]);
@@ -32,12 +34,22 @@ export default function OrdersScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [processingOrderId, setProcessingOrderId] = useState<number | null>(null);
 
-  // Review Modal State (Fitur Tambahan 3: Rating & Review Jastiper)
+  // Review Modal State
   const [reviewModalVisible, setReviewModalVisible] = useState(false);
   const [selectedOrderIdForReview, setSelectedOrderIdForReview] = useState<number | null>(null);
   const [ratingStars, setRatingStars] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+
+  const loadOrders = useCallback(async () => {
+    try {
+      const orderList = await api.getOrders(user?.id, role);
+      setOrders(orderList);
+    } finally {
+      setIsLoading(false);
+      setRefreshing(false);
+    }
+  }, [user?.id, role]);
 
   const handleSubmitReview = async () => {
     if (!selectedOrderIdForReview) return;
@@ -51,52 +63,43 @@ export default function OrdersScreen() {
       } else {
         Alert.alert('Sukses', 'Terima kasih! Ulasan kamu berhasil dikirim.');
       }
-    } catch (e: any) {
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal mengirim ulasan.');
       if (Platform.OS === 'web') {
-        window.alert(e.message || 'Gagal mengirim ulasan.');
+        window.alert(message);
       } else {
-        Alert.alert('Gagal', e.message || 'Gagal mengirim ulasan.');
+        Alert.alert('Gagal', message);
       }
     } finally {
       setIsSubmittingReview(false);
     }
   };
 
-  const loadOrders = async () => {
-    try {
-      const data = await api.getOrders();
-      setOrders(data);
-    } finally {
-      setIsLoading(false);
-      setRefreshing(false);
-    }
-  };
-
   useFocusEffect(
     useCallback(() => {
       loadOrders();
-    }, [])
+    }, [loadOrders])
   );
 
-  const onRefresh = () => {
+  const handleRefresh = () => {
     setRefreshing(true);
     loadOrders();
   };
 
   const handleConfirmReceived = async (orderId: number) => {
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm(
+      const isConfirmed = window.confirm(
         'Konfirmasi Terima Barang:\n\nApakah barang titipan sudah kamu terima dengan baik? Saldo yang ditahan akan langsung diteruskan ke Jastiper.'
       );
-      if (confirmed) {
+      if (isConfirmed) {
         setProcessingOrderId(orderId);
         try {
           await api.confirmOrderReceived(orderId);
           await refreshUser();
           await loadOrders();
           window.alert('Transaksi Selesai!\n\nTerima kasih! Saldo telah diteruskan ke Jastiper. Transaksi ini sekarang masuk ke Riwayat.');
-        } catch (e: any) {
-          window.alert(e.message || 'Gagal menyelesaikan pesanan.');
+        } catch (error: unknown) {
+          window.alert(getErrorMessage(error, 'Gagal menyelesaikan pesanan.'));
         } finally {
           setProcessingOrderId(null);
         }
@@ -121,8 +124,8 @@ export default function OrdersScreen() {
                 'Transaksi Selesai!',
                 'Terima kasih! Saldo telah diteruskan ke Jastiper. Transaksi ini sekarang masuk ke Riwayat.'
               );
-            } catch (e: any) {
-              Alert.alert('Gagal', e.message || 'Gagal menyelesaikan pesanan.');
+            } catch (error: unknown) {
+              Alert.alert('Gagal', getErrorMessage(error, 'Gagal menyelesaikan pesanan.'));
             } finally {
               setProcessingOrderId(null);
             }
@@ -133,20 +136,20 @@ export default function OrdersScreen() {
   };
 
   const handleCancelOrder = async (order: Order) => {
-    const formatted = `Rp ${Number(order.total_harga).toLocaleString('id-ID')}`;
+    const formattedAmount = `Rp ${Number(order.total_harga).toLocaleString('id-ID')}`;
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm(
-        `Batalkan Pesanan:\n\nApakah kamu ingin membatalkan pesanan ${order.order_code}?\n\nSaldo sebesar ${formatted} akan langsung dikembalikan ke akunmu, dan barang akan dikeluarkan dari daftar belanja Jastiper.`
+      const isConfirmed = window.confirm(
+        `Batalkan Pesanan:\n\nApakah kamu ingin membatalkan pesanan ${order.order_code}?\n\nSaldo sebesar ${formattedAmount} akan langsung dikembalikan ke akunmu, dan barang akan dikeluarkan dari daftar belanja Jastiper.`
       );
-      if (confirmed) {
+      if (isConfirmed) {
         setProcessingOrderId(order.id);
         try {
           await api.cancelOrder(order.id);
           await refreshUser();
           await loadOrders();
-          window.alert(`Pesanan Dibatalkan!\n\nSaldo sebesar ${formatted} telah dikembalikan.`);
-        } catch (e: any) {
-          window.alert(e.message || 'Gagal membatalkan pesanan.');
+          window.alert(`Pesanan Dibatalkan!\n\nSaldo sebesar ${formattedAmount} telah dikembalikan.`);
+        } catch (error: unknown) {
+          window.alert(getErrorMessage(error, 'Gagal membatalkan pesanan.'));
         } finally {
           setProcessingOrderId(null);
         }
@@ -156,7 +159,7 @@ export default function OrdersScreen() {
 
     Alert.alert(
       'Batalkan Pesanan',
-      `Apakah kamu ingin membatalkan pesanan ${order.order_code}?\n\nSaldo sebesar ${formatted} akan dikembalikan ke akunmu.`,
+      `Apakah kamu ingin membatalkan pesanan ${order.order_code}?\n\nSaldo sebesar ${formattedAmount} akan dikembalikan ke akunmu.`,
       [
         { text: 'Kembali', style: 'cancel' },
         {
@@ -168,9 +171,9 @@ export default function OrdersScreen() {
               await api.cancelOrder(order.id);
               await refreshUser();
               await loadOrders();
-              Alert.alert('Sukses', `Pesanan telah dibatalkan dan saldo ${formatted} telah dikembalikan.`);
-            } catch (e: any) {
-              Alert.alert('Gagal', e.message || 'Gagal membatalkan pesanan.');
+              Alert.alert('Sukses', `Pesanan telah dibatalkan dan saldo ${formattedAmount} telah dikembalikan.`);
+            } catch (error: unknown) {
+              Alert.alert('Gagal', getErrorMessage(error, 'Gagal membatalkan pesanan.'));
             } finally {
               setProcessingOrderId(null);
             }
@@ -188,20 +191,20 @@ export default function OrdersScreen() {
     );
   }
 
-  const ongoingOrders = orders.filter((o) => o.status !== 'Selesai');
-  const historyOrders = orders.filter((o) => o.status === 'Selesai');
+  const ongoingOrders = orders.filter((order) => order.status !== ORDER_STATUS.SELESAI);
+  const historyOrders = orders.filter((order) => order.status === ORDER_STATUS.SELESAI);
   const displayOrders = activeTab === 'ongoing' ? ongoingOrders : historyOrders;
 
   const getStepIndex = (status: Order['status']) => {
     switch (status) {
-      case 'Dipesan':
+      case ORDER_STATUS.DIPESAN:
         return 0;
-      case 'Dibeli':
+      case ORDER_STATUS.DIBELI:
         return 1;
-      case 'Dikirim':
+      case ORDER_STATUS.DIKIRIM:
         return 2;
-      case 'Tiba':
-      case 'Selesai':
+      case ORDER_STATUS.TIBA:
+      case ORDER_STATUS.SELESAI:
         return 3;
       default:
         return 0;
@@ -234,7 +237,7 @@ export default function OrdersScreen() {
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
         {displayOrders.length === 0 ? (
           <View style={styles.emptyContainer}>
@@ -249,41 +252,41 @@ export default function OrdersScreen() {
             </Text>
           </View>
         ) : (
-          displayOrders.map((ord) => {
-            const currentStep = getStepIndex(ord.status);
+          displayOrders.map((order) => {
+            const currentStep = getStepIndex(order.status);
             const itemsSummary =
-              ord.details && ord.details.length > 0
-                ? ord.details.map((d) => `${d.nama_barang} x${d.qty}`).join(', ')
+              order.details && order.details.length > 0
+                ? order.details.map((detail) => `${detail.nama_barang} x${detail.qty}`).join(', ')
                 : 'Barang Titipan';
 
             return (
-              <View key={ord.id} style={styles.orderCard}>
+              <View key={order.id} style={styles.orderCard}>
                 {/* Header Row */}
                 <View style={styles.cardHeaderRow}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.orderCode}>{ord.order_code}</Text>
-                    {ord.order_code.startsWith('REQ-') && (
+                    <Text style={styles.orderCode}>{order.order_code}</Text>
+                    {order.order_code.startsWith('REQ-') && (
                       <View style={styles.requestBadge}>
                         <Text style={styles.requestBadgeText}>Request Titipan</Text>
                       </View>
                     )}
                   </View>
                   <View style={styles.statusBadge}>
-                    <Text style={styles.statusBadgeText}>{ord.status}</Text>
+                    <Text style={styles.statusBadgeText}>{order.status}</Text>
                   </View>
                 </View>
 
                 {/* Trip & Jastiper */}
                 <Text style={styles.tripInfoText}>
-                  {ord.nama_trip || 'Bangkok Snack & Beauty Hunt'} · {ord.jastiper_nama || 'Kevin Jastiper'}
+                  {order.nama_trip || 'Open Trip Aktif'} · {order.jastiper_nama || 'Jastiper'}
                 </Text>
                 <Text style={styles.itemsSummaryText}>{itemsSummary}</Text>
 
                 {/* 4-Step Status Progress Tracker */}
                 <View style={styles.stepperContainer}>
-                  {ORDER_STEPS.map((step, idx) => {
-                    const isPassed = idx <= currentStep;
-                    const isCurrent = idx === currentStep;
+                  {ORDER_STEPS.map((step, stepIndex) => {
+                    const isPassed = stepIndex <= currentStep;
+                    const isCurrent = stepIndex === currentStep;
                     return (
                       <View key={step} style={styles.stepCol}>
                         <View
@@ -305,12 +308,12 @@ export default function OrdersScreen() {
                 <View style={styles.totalRow}>
                   <Text style={styles.totalLabel}>Total</Text>
                   <Text style={styles.totalValue}>
-                    Rp {Number(ord.total_harga).toLocaleString('id-ID')}
+                    Rp {Number(order.total_harga).toLocaleString('id-ID')}
                   </Text>
                 </View>
 
                 {/* Escrow Notice */}
-                {ord.status !== 'Selesai' && (
+                {order.status !== ORDER_STATUS.SELESAI && (
                   <View style={styles.escrowNotice}>
                     <Ionicons name="lock-closed-outline" size={14} color="#7A6014" style={{ marginRight: 6 }} />
                     <Text style={styles.escrowText}>
@@ -320,11 +323,11 @@ export default function OrdersScreen() {
                 )}
 
                 {/* Cancel Order Button (Only when status is Dipesan) */}
-                {ord.status === 'Dipesan' && (
+                {order.status === ORDER_STATUS.DIPESAN && (
                   <TouchableOpacity
                     style={styles.cancelOrderBtn}
-                    onPress={() => handleCancelOrder(ord)}
-                    disabled={processingOrderId === ord.id}
+                    onPress={() => handleCancelOrder(order)}
+                    disabled={processingOrderId === order.id}
                     activeOpacity={0.8}
                   >
                     <Ionicons name="close-circle-outline" size={16} color="#D9383A" style={{ marginRight: 6 }} />
@@ -333,14 +336,14 @@ export default function OrdersScreen() {
                 )}
 
                 {/* Confirm Received Button (Only when status is Tiba) */}
-                {ord.status === 'Tiba' && (
+                {order.status === ORDER_STATUS.TIBA && (
                   <TouchableOpacity
                     style={styles.confirmBtn}
-                    onPress={() => handleConfirmReceived(ord.id)}
-                    disabled={processingOrderId === ord.id}
+                    onPress={() => handleConfirmReceived(order.id)}
+                    disabled={processingOrderId === order.id}
                     activeOpacity={0.8}
                   >
-                    {processingOrderId === ord.id ? (
+                    {processingOrderId === order.id ? (
                       <ActivityIndicator color="#5C4505" />
                     ) : (
                       <>
@@ -351,32 +354,32 @@ export default function OrdersScreen() {
                   </TouchableOpacity>
                 )}
 
-                {/* Fitur Tambahan 3: Sistem Ulasan / Rating Jastiper untuk Pesanan Selesai */}
-                {ord.status === 'Selesai' && (
+                {/* Sistem Ulasan / Rating Jastiper untuk Pesanan Selesai */}
+                {order.status === ORDER_STATUS.SELESAI && (
                   <View style={styles.reviewSection}>
-                    {ord.rating ? (
+                    {order.rating ? (
                       <View style={styles.reviewResultBox}>
                         <View style={styles.starsRow}>
-                          {[1, 2, 3, 4, 5].map((s) => (
+                          {[1, 2, 3, 4, 5].map((starIndex) => (
                             <Ionicons
-                              key={s}
-                              name={s <= (ord.rating || 5) ? 'star' : 'star-outline'}
+                              key={starIndex}
+                              name={starIndex <= (order.rating || 5) ? 'star' : 'star-outline'}
                               size={16}
                               color="#F59E0B"
                               style={{ marginRight: 2 }}
                             />
                           ))}
-                          <Text style={styles.ratingScoreText}>{ord.rating}.0 / 5.0</Text>
+                          <Text style={styles.ratingScoreText}>{order.rating}.0 / 5.0</Text>
                         </View>
-                        {ord.review_comment ? (
-                          <Text style={styles.reviewCommentText}>&ldquo;{ord.review_comment}&rdquo;</Text>
+                        {order.review_comment ? (
+                          <Text style={styles.reviewCommentText}>&ldquo;{order.review_comment}&rdquo;</Text>
                         ) : null}
                       </View>
                     ) : (
                       <TouchableOpacity
                         style={styles.giveReviewBtn}
                         onPress={() => {
-                          setSelectedOrderIdForReview(ord.id);
+                          setSelectedOrderIdForReview(order.id);
                           setRatingStars(5);
                           setReviewComment('Barang sampai dalam kondisi baik dan aman!');
                           setReviewModalVisible(true);

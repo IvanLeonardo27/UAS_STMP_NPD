@@ -8,33 +8,52 @@ import {
   Alert,
   Modal,
   TextInput,
+  Platform,
 } from 'react-native';
 import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { UserRole } from '@/types/jastip';
+import { USER_ROLES } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, role, logout, refreshUser } = useAuth();
+  const { user, role, logout, switchRole, updateProfile } = useAuth();
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
-  const [editNama, setEditNama] = useState(user ? user.nama : 'Rani Wijaya');
+  const [editedName, setEditedName] = useState(user?.nama ?? '');
+  const [isSwitchingRole, setIsSwitchingRole] = useState(false);
+  const [averageRating, setAverageRating] = useState('5.0');
+  const [reviewCount, setReviewCount] = useState(0);
 
-  // Pastikan akun demo Rani kembali ke peran paten 'Penitip' jika sempat terubah sebelumnya
   useEffect(() => {
-    if (user && user.email === 'rani@email.com' && (user.role !== 'Penitip' || role !== 'Penitip')) {
-      const fixedUser = { ...user, role: 'Penitip' as UserRole };
-      api.saveSession(fixedUser).then(() => {
-        refreshUser();
-      });
-    }
-  }, [user, role, refreshUser]);
+    if (!user || user.role !== USER_ROLES.JASTIPER) return;
+    let isMounted = true;
+    (async () => {
+      try {
+        const reviews = await api.getReviews(user.id);
+        if (!isMounted) return;
+        setReviewCount(reviews.length);
+        if (reviews.length > 0) {
+          const calculatedAverage = (
+            reviews.reduce((sum, reviewItem) => sum + reviewItem.rating, 0) / reviews.length
+          ).toFixed(1);
+          setAverageRating(calculatedAverage);
+        }
+      } catch {
+        // Pertahankan nilai default jika gagal memuat ulasan
+      }
+    })();
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
 
   const handleLogout = () => {
     setLogoutModalVisible(true);
@@ -44,15 +63,58 @@ export default function ProfileScreen() {
     try {
       setLogoutModalVisible(false);
       await logout();
-      router.replace('/(auth)/login' as any);
-    } catch (e) {
-      console.warn('Logout error:', e);
-      router.replace('/(auth)/login' as any);
+      router.replace('/(auth)/login' as Href);
+    } catch (error: unknown) {
+      console.warn('Logout error:', getErrorMessage(error, 'Failed to logout'));
+      router.replace('/(auth)/login' as Href);
     }
   };
 
-  const displayName = user ? user.nama : 'Rani Wijaya';
-  const displayEmail = user ? user.email : 'rani@email.com';
+  const handleSwitchRole = async (nextRole: UserRole) => {
+    if (nextRole === currentRole || isSwitchingRole) return;
+    setIsSwitchingRole(true);
+    try {
+      await switchRole(nextRole);
+      const message = `Peran aktif berhasil diganti menjadi ${nextRole}.`;
+      if (Platform.OS === 'web') {
+        window.alert(message);
+      } else {
+        Alert.alert('Peran Diperbarui', message);
+      }
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal mengganti peran akun.');
+      if (Platform.OS === 'web') {
+        window.alert(message);
+      } else {
+        Alert.alert('Gagal', message);
+      }
+    } finally {
+      setIsSwitchingRole(false);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    if (!user) return;
+    try {
+      await updateProfile(editedName);
+      setEditModalVisible(false);
+      if (Platform.OS === 'web') {
+        window.alert('Data akun berhasil diperbarui.');
+      } else {
+        Alert.alert('Sukses', 'Data akun berhasil diperbarui.');
+      }
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal memperbarui profil.');
+      if (Platform.OS === 'web') {
+        window.alert(message);
+      } else {
+        Alert.alert('Gagal', message);
+      }
+    }
+  };
+
+  const displayName = user?.nama ?? 'Pengguna';
+  const displayEmail = user?.email ?? '-';
   const displayInitial = displayName ? displayName.charAt(0).toUpperCase() : 'U';
   const formattedSaldo = user ? `Rp ${Number(user.saldo).toLocaleString('id-ID')}` : 'Rp 0';
   const currentRole: UserRole = user ? user.role : role;
@@ -71,74 +133,84 @@ export default function ProfileScreen() {
           <Text style={styles.profileEmail}>{displayEmail}</Text>
         </View>
 
-        {/* Peran Aktif Card (Paten / Non-Switchable) */}
+        {/* Peran Aktif Card (Dapat Diganti Penitip <-> Jastiper sesuai Rubrik A) */}
         <View style={styles.sectionCard}>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.cardHeading}>Peran aktif</Text>
             <View style={styles.patenTag}>
-              <Ionicons name="lock-closed" size={11} color="#0D4B68" />
-              <Text style={styles.patenTagText}>Paten</Text>
+              <Ionicons name="swap-horizontal" size={12} color="#0D4B68" />
+              <Text style={styles.patenTagText}>Bisa Ganti Peran</Text>
             </View>
           </View>
 
           <View style={styles.roleSwitchWrapper}>
-            <View
+            <TouchableOpacity
               style={[
                 styles.roleSwitchBtn,
-                currentRole === 'Penitip' ? styles.roleSwitchBtnActive : styles.roleSwitchBtnDisabled,
+                currentRole === USER_ROLES.PENITIP
+                  ? styles.roleSwitchBtnActive
+                  : styles.roleSwitchBtnInactive,
               ]}
+              onPress={() => handleSwitchRole(USER_ROLES.PENITIP)}
+              disabled={isSwitchingRole}
+              activeOpacity={0.8}
             >
               <Ionicons
                 name="bag-handle-outline"
                 size={16}
-                color={currentRole === 'Penitip' ? '#FFFFFF' : '#8A9BA8'}
+                color={currentRole === USER_ROLES.PENITIP ? '#FFFFFF' : JasTipColors.textSecondary}
                 style={{ marginRight: 6 }}
               />
               <Text
                 style={[
                   styles.roleSwitchText,
-                  currentRole === 'Penitip' ? styles.roleSwitchTextActive : styles.roleSwitchTextDisabled,
+                  currentRole === USER_ROLES.PENITIP && styles.roleSwitchTextActive,
                 ]}
               >
-                Penitip
+                {USER_ROLES.PENITIP}
               </Text>
-            </View>
+            </TouchableOpacity>
 
-            <View
+            <TouchableOpacity
               style={[
                 styles.roleSwitchBtn,
-                currentRole === 'Jastiper' ? styles.roleSwitchBtnActive : styles.roleSwitchBtnDisabled,
+                currentRole === USER_ROLES.JASTIPER
+                  ? styles.roleSwitchBtnActive
+                  : styles.roleSwitchBtnInactive,
               ]}
+              onPress={() => handleSwitchRole(USER_ROLES.JASTIPER)}
+              disabled={isSwitchingRole}
+              activeOpacity={0.8}
             >
               <Ionicons
                 name="airplane-outline"
                 size={16}
-                color={currentRole === 'Jastiper' ? '#FFFFFF' : '#8A9BA8'}
+                color={currentRole === USER_ROLES.JASTIPER ? '#FFFFFF' : JasTipColors.textSecondary}
                 style={{ marginRight: 6 }}
               />
               <Text
                 style={[
                   styles.roleSwitchText,
-                  currentRole === 'Jastiper' ? styles.roleSwitchTextActive : styles.roleSwitchTextDisabled,
+                  currentRole === USER_ROLES.JASTIPER && styles.roleSwitchTextActive,
                 ]}
               >
-                Jastiper
+                {USER_ROLES.JASTIPER}
               </Text>
-            </View>
+            </TouchableOpacity>
           </View>
           <Text style={styles.roleHelperText}>
-            Peran akun ini paten ({currentRole}) sesuai data pendaftaran dan tidak dapat diubah.
+            Satu akun dapat berperan sebagai Penitip maupun Jastiper. Ketuk tombol di atas untuk berpindah peran.
           </Text>
         </View>
 
         {/* Menu Items Card */}
         <View style={styles.menuCard}>
           {/* Ulasan & Rating Jastiper Item */}
-          {currentRole === 'Jastiper' && (
+          {currentRole === USER_ROLES.JASTIPER && (
             <>
               <TouchableOpacity
                 style={styles.menuRow}
-                onPress={() => router.push('/(main)/dashboard-jastiper' as any)}
+                onPress={() => router.push('/(main)/dashboard-jastiper' as Href)}
                 activeOpacity={0.7}
               >
                 <View style={[styles.menuIconBox, { backgroundColor: '#FEF3C7' }]}>
@@ -147,7 +219,7 @@ export default function ProfileScreen() {
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <Text style={styles.menuLabel}>Ulasan & Rating Pembeli</Text>
                   <Text style={{ fontSize: 11, color: '#D97706', fontWeight: '700', marginTop: 2 }}>
-                    ⭐ 5.0 · Super Jastiper (100% Puas)
+                    ⭐ {averageRating} · {reviewCount} ulasan pembeli
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={JasTipColors.textMuted} />
@@ -159,7 +231,7 @@ export default function ProfileScreen() {
           {/* Saldo Item */}
           <TouchableOpacity
             style={styles.menuRow}
-            onPress={() => router.push('/(main)/saldo' as any)}
+            onPress={() => router.push('/(main)/saldo' as Href)}
           >
             <View style={styles.menuIconBox}>
               <Ionicons name="wallet-outline" size={20} color={JasTipColors.primary} />
@@ -174,7 +246,10 @@ export default function ProfileScreen() {
           {/* Ubah Data Akun Item */}
           <TouchableOpacity
             style={styles.menuRow}
-            onPress={() => setEditModalVisible(true)}
+            onPress={() => {
+              setEditedName(user?.nama ?? '');
+              setEditModalVisible(true);
+            }}
           >
             <View style={styles.menuIconBox}>
               <Ionicons name="person-circle-outline" size={20} color={JasTipColors.primary} />
@@ -199,8 +274,8 @@ export default function ProfileScreen() {
             <Text style={styles.fieldLabel}>Nama Lengkap</Text>
             <TextInput
               style={styles.inputField}
-              value={editNama}
-              onChangeText={setEditNama}
+              value={editedName}
+              onChangeText={setEditedName}
             />
 
             <View style={styles.modalButtonsRow}>
@@ -212,14 +287,7 @@ export default function ProfileScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.modalSaveBtn}
-                onPress={async () => {
-                  if (user) {
-                    await api.saveSession({ ...user, nama: editNama });
-                    await refreshUser();
-                  }
-                  setEditModalVisible(false);
-                  Alert.alert('Sukses', 'Data akun berhasil diperbarui.');
-                }}
+                onPress={handleSaveProfile}
               >
                 <Text style={styles.modalSaveText}>Simpan</Text>
               </TouchableOpacity>
@@ -357,9 +425,8 @@ const styles = StyleSheet.create({
   roleSwitchBtnActive: {
     backgroundColor: JasTipColors.primary,
   },
-  roleSwitchBtnDisabled: {
+  roleSwitchBtnInactive: {
     backgroundColor: 'transparent',
-    opacity: 0.45,
   },
   roleSwitchText: {
     fontSize: 13,
@@ -369,10 +436,6 @@ const styles = StyleSheet.create({
   roleSwitchTextActive: {
     color: '#FFFFFF',
     fontWeight: '700',
-  },
-  roleSwitchTextDisabled: {
-    color: '#8A9BA8',
-    fontWeight: '500',
   },
   roleHelperText: {
     fontSize: 11,

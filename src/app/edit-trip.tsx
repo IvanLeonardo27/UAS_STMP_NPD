@@ -14,80 +14,124 @@ import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { api } from '@/services/api';
 import { Item, Trip } from '@/types/jastip';
-import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { Href, useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@/context/AuthContext';
+import { DATE_FORMAT_HINT } from '@/constants/appConfig';
+import { TRIP_STATUS, TripStatusValue } from '@/constants/status';
+import { getDefaultTripDates, normalizeToIsoDate } from '@/utils/date';
+import { getErrorMessage } from '@/utils/error';
 
 export default function EditTripScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
+  const defaultDates = getDefaultTripDates();
 
-  const [currentId, setCurrentId] = useState<number>(tripId ? Number(tripId) : 1);
-  const [namaTrip, setNamaTrip] = useState('');
-  const [lokasiTujuan, setLokasiTujuan] = useState('');
-  const [tglBerangkat, setTglBerangkat] = useState('12/04/2026');
-  const [tglKembali, setTglKembali] = useState('20/04/2026');
+  const [currentTripId, setCurrentTripId] = useState<number | null>(
+    tripId ? Number(tripId) : null
+  );
+  const [tripName, setTripName] = useState('');
+  const [destination, setDestination] = useState('');
+  const [departureDate, setDepartureDate] = useState(defaultDates.departureDate);
+  const [returnDate, setReturnDate] = useState(defaultDates.returnDate);
+  const [tripStatus, setTripStatus] = useState<TripStatusValue>(TRIP_STATUS.AKTIF);
   const [items, setItems] = useState<Item[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const loadTripData = useCallback(async () => {
     try {
-      const trips = await api.getTrips();
-      const targetTrip: Trip | undefined = tripId
-        ? trips.find((t) => String(t.id) === String(tripId)) || trips[0]
-        : trips[0];
+      let targetTrip: Trip | null = null;
+      if (tripId && Number(tripId) > 0) {
+        targetTrip = await api.getTripDetail(Number(tripId));
+      }
+      if (!targetTrip) {
+        const trips = await api.getTrips(user?.id);
+        targetTrip = trips[0] ?? null;
+        if (targetTrip) {
+          const detailedTrip = await api.getTripDetail(targetTrip.id);
+          if (detailedTrip) {
+            targetTrip = detailedTrip;
+          }
+        }
+      }
 
       if (targetTrip) {
-        setCurrentId(targetTrip.id);
-        setNamaTrip(targetTrip.nama_trip);
-        setLokasiTujuan(targetTrip.lokasi_tujuan);
-        setTglBerangkat(targetTrip.tgl_berangkat);
-        setTglKembali(targetTrip.tgl_kembali);
+        setCurrentTripId(targetTrip.id);
+        setTripName(targetTrip.nama_trip);
+        setDestination(targetTrip.lokasi_tujuan);
+        setDepartureDate(targetTrip.tgl_berangkat);
+        setReturnDate(targetTrip.tgl_kembali);
+        setTripStatus(targetTrip.status || TRIP_STATUS.AKTIF);
 
-        const catalog = await api.getCatalog();
-        const tripItems = catalog.filter(
-          (i) =>
-            String(i.trip_id) === String(targetTrip.id) ||
-            (i.nama_trip && i.nama_trip.trim().toLowerCase() === targetTrip.nama_trip.trim().toLowerCase())
-        );
-        setItems(tripItems);
+        if (Array.isArray(targetTrip.items)) {
+          setItems(targetTrip.items);
+        } else {
+          const catalog = await api.getCatalog();
+          const tripItems = catalog.filter(
+            (catalogItem) =>
+              catalogItem.trip_id === targetTrip.id ||
+              (catalogItem.nama_trip &&
+                catalogItem.nama_trip.trim().toLowerCase() ===
+                  targetTrip.nama_trip.trim().toLowerCase())
+          );
+          setItems(tripItems);
+        }
       }
     } finally {
       setIsLoading(false);
     }
-  }, [tripId]);
+  }, [tripId, user?.id]);
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
-    }, [loadData])
+      loadTripData();
+    }, [loadTripData])
   );
 
   const handleSave = async () => {
+    if (!user) {
+      Alert.alert('Sesi berakhir', 'Silakan login kembali untuk menyimpan trip.');
+      return;
+    }
+    if (!currentTripId) {
+      Alert.alert('Perhatian', 'Data trip tidak ditemukan.');
+      return;
+    }
+
+    const normalizedDeparture = normalizeToIsoDate(departureDate);
+    const normalizedReturn = normalizeToIsoDate(returnDate);
+    if (!normalizedDeparture || !normalizedReturn) {
+      Alert.alert('Format Tanggal Salah', `Gunakan format tanggal ${DATE_FORMAT_HINT} yang valid.`);
+      return;
+    }
+
     setIsSaving(true);
     try {
       await api.updateTrip({
-        id: currentId,
-        user_id: 1,
-        nama_trip: namaTrip,
-        lokasi_tujuan: lokasiTujuan,
-        tgl_berangkat: tglBerangkat,
-        tgl_kembali: tglKembali,
-        status: 'Live',
+        id: currentTripId,
+        user_id: user.id,
+        nama_trip: tripName.trim(),
+        lokasi_tujuan: destination.trim(),
+        tgl_berangkat: normalizedDeparture,
+        tgl_kembali: normalizedReturn,
+        status: tripStatus,
       });
       if (Platform.OS === 'web') {
         window.alert('Perubahan data trip berhasil disimpan.');
-        router.replace('/(main)' as any);
+        router.replace('/(main)' as Href);
       } else {
         Alert.alert('Berhasil', 'Perubahan data trip berhasil disimpan.', [
-          { text: 'OK', onPress: () => router.replace('/(main)' as any) },
+          { text: 'OK', onPress: () => router.replace('/(main)' as Href) },
         ]);
       }
-    } catch (err: any) {
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal menyimpan perubahan.');
       if (Platform.OS === 'web') {
-        window.alert(err.message || 'Gagal menyimpan perubahan.');
+        window.alert(message);
       } else {
-        Alert.alert('Gagal', err.message || 'Gagal menyimpan perubahan.');
+        Alert.alert('Gagal', message);
       }
     } finally {
       setIsSaving(false);
@@ -119,15 +163,15 @@ export default function EditTripScreen() {
           <Text style={styles.fieldLabel}>Nama trip</Text>
           <TextInput
             style={styles.inputField}
-            value={namaTrip}
-            onChangeText={setNamaTrip}
+            value={tripName}
+            onChangeText={setTripName}
           />
 
           <Text style={styles.fieldLabel}>Lokasi tujuan</Text>
           <TextInput
             style={styles.inputField}
-            value={lokasiTujuan}
-            onChangeText={setLokasiTujuan}
+            value={destination}
+            onChangeText={setDestination}
           />
 
           {/* Dates */}
@@ -136,18 +180,42 @@ export default function EditTripScreen() {
               <Text style={styles.fieldLabel}>Berangkat</Text>
               <TextInput
                 style={styles.inputField}
-                value={tglBerangkat}
-                onChangeText={setTglBerangkat}
+                value={departureDate}
+                onChangeText={setDepartureDate}
+                placeholder={DATE_FORMAT_HINT}
               />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.fieldLabel}>Kembali</Text>
               <TextInput
                 style={styles.inputField}
-                value={tglKembali}
-                onChangeText={setTglKembali}
+                value={returnDate}
+                onChangeText={setReturnDate}
+                placeholder={DATE_FORMAT_HINT}
               />
             </View>
+          </View>
+
+          {/* Status Trip Selector */}
+          <Text style={styles.fieldLabel}>Status trip</Text>
+          <View style={styles.statusRow}>
+            {([TRIP_STATUS.AKTIF, TRIP_STATUS.LIVE, TRIP_STATUS.SELESAI] as TripStatusValue[]).map(
+              (statusOption) => {
+                const isSelected = tripStatus === statusOption;
+                return (
+                  <TouchableOpacity
+                    key={statusOption}
+                    style={[styles.statusChip, isSelected && styles.statusChipActive]}
+                    onPress={() => setTripStatus(statusOption)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.statusChipText, isSelected && styles.statusChipTextActive]}>
+                      {statusOption}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }
+            )}
           </View>
 
           {/* Barang di Trip Ini */}
@@ -162,15 +230,15 @@ export default function EditTripScreen() {
                 </Text>
               </View>
             ) : (
-              items.map((it) => (
-                <View key={it.id} style={styles.itemRow}>
+              items.map((tripItem) => (
+                <View key={tripItem.id} style={styles.itemRow}>
                   <View style={styles.itemIconBox}>
                     <Ionicons name="cube-outline" size={18} color={JasTipColors.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.itemRowTitle}>{it.nama_barang}</Text>
+                    <Text style={styles.itemRowTitle}>{tripItem.nama_barang}</Text>
                     <Text style={styles.itemRowSub}>
-                      Rp {Number(it.harga).toLocaleString('id-ID')} · stok {it.stok}
+                      Rp {Number(tripItem.harga).toLocaleString('id-ID')} · stok {tripItem.stok}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -178,17 +246,18 @@ export default function EditTripScreen() {
                       router.push({
                         pathname: '/item-form',
                         params: {
-                          itemId: String(it.id),
-                          tripId: String(currentId),
-                          namaTrip: namaTrip,
-                          namaBarang: it.nama_barang,
-                          harga: String(it.harga),
-                          stok: String(it.stok),
-                          deskripsi: it.deskripsi,
-                          fotoUrl: it.foto_url,
+                          itemId: String(tripItem.id),
+                          tripId: currentTripId ? String(currentTripId) : undefined,
+                          namaTrip: tripName,
+                          namaBarang: tripItem.nama_barang,
+                          harga: String(tripItem.harga),
+                          stok: String(tripItem.stok),
+                          deskripsi: tripItem.deskripsi,
+                          fotoUrl: tripItem.foto_url,
+                          categories: JSON.stringify(tripItem.category_list ?? []),
                           from: 'edit-trip',
                         },
-                      } as any)
+                      } as Href)
                     }
                     style={{ padding: 6 }}
                   >
@@ -205,11 +274,11 @@ export default function EditTripScreen() {
                 router.push({
                   pathname: '/item-form',
                   params: {
-                    tripId: String(currentId),
-                    namaTrip: namaTrip,
+                    tripId: currentTripId ? String(currentTripId) : undefined,
+                    namaTrip: tripName,
                     from: 'edit-trip',
                   },
-                } as any)
+                } as Href)
               }
               activeOpacity={0.8}
             >
@@ -289,6 +358,33 @@ const styles = StyleSheet.create({
   dateRow: {
     flexDirection: 'row',
     gap: 12,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  statusChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#D8E5ED',
+    backgroundColor: '#F7FAFC',
+    alignItems: 'center',
+  },
+  statusChipActive: {
+    backgroundColor: JasTipColors.primary,
+    borderColor: JasTipColors.primary,
+  },
+  statusChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: JasTipColors.textSecondary,
+  },
+  statusChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   itemsBox: {
     backgroundColor: '#F7FAFC',

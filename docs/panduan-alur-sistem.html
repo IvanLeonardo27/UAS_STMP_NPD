@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panduan Alur Sistem — JasTipGo</title>
+  <style>
+    :root {
+      --primary: #26667f;
+      --primary-dark: #1c4f62;
+      --accent: #f3d78a;
+      --accent-dark: #6d520d;
+      --bg: #f3f7fa;
+      --card: #ffffff;
+      --text: #1c2e3b;
+      --muted: #5c7280;
+      --border: #dce7ee;
+      --code-bg: #eef4f8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+      color: #ffffff;
+      padding: 30px 24px;
+      border-bottom: 4px solid var(--accent);
+    }
+    .header-inner { max-width: 1160px; margin: 0 auto; }
+    header h1 { margin: 0 0 6px; font-size: 27px; }
+    header p { margin: 0; color: #d6e9f2; font-size: 14px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .badge {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge.accent { background: var(--accent); border-color: var(--accent); color: var(--accent-dark); }
+    nav {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav-inner {
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    nav a {
+      text-decoration: none;
+      color: var(--primary-dark);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: #edf4f8;
+    }
+    nav a:hover { background: var(--primary); color: #ffffff; }
+    main {
+      max-width: 1160px;
+      margin: 24px auto 64px;
+      padding: 0 24px;
+      display: grid;
+      gap: 24px;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 2px 10px rgba(28, 46, 59, 0.04);
+    }
+    h2 {
+      margin: 0 0 14px;
+      font-size: 20px;
+      color: var(--primary-dark);
+      border-bottom: 2px solid #edf4f8;
+      padding-bottom: 8px;
+    }
+    h3 { margin: 16px 0 8px; font-size: 15px; color: var(--primary); }
+    .arch-flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .arch-box {
+      background: #f8fbfd;
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--primary);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .step-num {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-dark);
+      background: var(--accent);
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+    .arch-box strong { display: block; font-size: 14px; margin-bottom: 4px; }
+    .arch-box p { margin: 0; font-size: 12px; color: var(--muted); }
+    .flow-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+    }
+    .flow-card {
+      background: #fbfdfe;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .flow-card h3 { margin-top: 0; }
+    .flow-card ol { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+    .flow-card li { margin-bottom: 6px; }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      background: var(--code-bg);
+      color: var(--primary-dark);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    pre {
+      background: #16252f;
+      color: #e6f2f8;
+      padding: 14px 16px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    pre code { background: transparent; color: inherit; padding: 0; }
+    .table-wrap { overflow-x: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { border: 1px solid var(--border); padding: 9px 10px; text-align: left; vertical-align: top; }
+    th { background: #edf4f8; color: var(--primary-dark); font-weight: 700; white-space: nowrap; }
+    tr:nth-child(even) td { background: #fafcfd; }
+    .callout {
+      background: #fef9ea;
+      border: 1px solid #f2dfa5;
+      border-left: 4px solid #d9a426;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+      color: #5c4505;
+      margin-top: 12px;
+    }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding-bottom: 32px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Panduan Alur Sistem — JasTipGo</h1>
+      <p>Dokumentasi arsitektur, alur kerja end-to-end, pemetaan fungsi lintas layer, dan konfigurasi React Native (Expo Router) + Web Service PHP FileZilla + MySQL Kampus.</p>
+      <div class="badge-row">
+        <span class="badge accent">React Native Expo Router</span>
+        <span class="badge">26 File PHP (backend/filezilla/)</span>
+        <span class="badge">MySQL Kampus (react_160423189 — 9 Tabel)</span>
+        <span class="badge">100% Prepared Statements</span>
+      </div>
+    </div>
+  </header>
+
+  <nav>
+    <div class="nav-inner">
+      <a href="#arsitektur">1. Arsitektur Ringkas</a>
+      <a href="#alur">2. Panduan Alur End-to-End</a>
+      <a href="#pemetaan">3. Tabel Pemetaan Fungsi</a>
+      <a href="#konfigurasi">4. Konfigurasi &amp; Upload FileZilla</a>
+    </div>
+  </nav>
+
+  <main>
+    <section id="arsitektur">
+      <h2>1. Arsitektur Ringkas</h2>
+      <div class="arch-flow">
+        <div class="arch-box">
+          <span class="step-num">Layer 1</span>
+          <strong>UI Screen (<code>src/app/</code>)</strong>
+          <p>Layar Expo Router, validasi form, state UI, modal, dan komponen bersama (<code>HeaderBar</code>, <code>BottomNavBar</code>, <code>ImagePickerSheet</code>).</p>
+        </div>
+        <div class="arch-box">
+          <span class="step-num">Layer 2</span>
+          <strong>Context (<code>AuthContext.tsx</code>)</strong>
+          <p>Menjaga sesi user aktif, peran (<code>Penitip</code>/<code>Jastiper</code>), sinkronisasi saldo, dan proses auto-login dari <code>AsyncStorage</code>.</p>
+        </div>
+        <div class="arch-box">
+          <span class="step-num">Layer 3</span>
+          <strong>Service (<code>services/api.ts</code>)</strong>
+          <p><code>fetchFromPhpServer()</code> dengan timeout <code>AbortController</code>, cek <code>response.ok</code>, dan konfigurasi URL dari <code>appConfig.ts</code>.</p>
+        </div>
+        <div class="arch-box">
+          <span class="step-num">Layer 4</span>
+          <strong>Web Service (<code>backend/filezilla/</code>)</strong>
+          <p>26 file PHP terpisah per fitur memakai <code>connection.php</code> dengan 100% <em>prepared statements</em> &amp; transaksi SQL.</p>
+        </div>
+        <div class="arch-box">
+          <span class="step-num">Layer 5</span>
+          <strong>Database (<code>react_160423189</code>)</strong>
+          <p>9 tabel MySQL kampus (tidak diubah): <code>users</code>, <code>trips</code>, <code>categories</code>, <code>items</code>, <code>item_categories</code>, <code>requests</code>, <code>orders</code>, <code>order_details</code>, <code>trip_checkins</code>.</p>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>Catatan Penyimpanan Lokal (<code>AsyncStorage</code>):</strong> Karena database kampus hanya menyediakan 9 tabel utama di atas, data <strong>Keranjang</strong> (<code>jastipgo_cart</code>), <strong>Riwayat Transaksi Dompet</strong> (<code>jastipgo_transactions</code>), dan <strong>Ulasan/Rating</strong> (<code>jastipgo_reviews</code>) disimpan secara lokal di perangkat dan otomatis disinkronkan saat transaksi backend berhasil.
+      </div>
+    </section>
+
+    <section id="alur">
+      <h2>2. Panduan Alur Sistem End-to-End</h2>
+      <div class="flow-grid">
+        <div class="flow-card">
+          <h3>Alur 1 — Inisialisasi, Auto-Login, Login, Register &amp; Switch Role</h3>
+          <ol>
+            <li><code>NavigationGate</code> (<code>src/app/_layout.tsx</code>) membaca status login dari <code>AuthProvider</code>.</li>
+            <li><code>AuthProvider</code> memanggil <code>api.getSavedSession()</code> untuk auto-login dari <code>AsyncStorage</code>.</li>
+            <li><code>LoginScreen</code> memanggil <code>login.php</code> atau <code>register.php</code> lalu menyimpan sesi user.</li>
+            <li><code>ProfileScreen</code> mengubah nama melalui <code>updateprofile.php</code>; switch role didukung lewat <code>switchrole.php</code>.</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 2 — Penitip: Katalog, Pencarian, Multi-Kategori &amp; Detail</h3>
+          <ol>
+            <li><code>CatalogScreen</code> memanggil <code>cataloglist.php</code> dengan parameter <code>search</code> &amp; <code>category</code>.</li>
+            <li>Query hanya mengambil barang aktif (<code>is_active=1</code>, <code>stok&gt;0</code>) dari trip <code>Aktif</code>/<code>Live</code>.</li>
+            <li><code>ProductDetailScreen</code> memanggil <code>cataloglist.php?item_id=...</code> untuk info detail &amp; stok terbaru.</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 3 — Penitip: Keranjang, Validasi Saldo &amp; Checkout (Escrow)</h3>
+          <ol>
+            <li>Keranjang dikelola di <code>AsyncStorage</code> lewat <code>addToCart()</code>, <code>updateCartQuantity()</code>, <code>removeCartItem()</code>.</li>
+            <li><code>CartScreen</code> memvalidasi <code>user.saldo &gt;= totalPrice</code> sebelum memanggil <code>checkout.php</code>.</li>
+            <li><code>checkout.php</code> memotong saldo, membuat <code>orders</code> (<code>Dipesan</code>) &amp; <code>order_details</code>, dan mengurangi <code>items.stok</code> dalam satu transaksi.</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 4 — Penitip: Ajukan Custom Request + Foto Referensi</h3>
+          <ol>
+            <li>Di <code>RequestScreen</code>, foto referensi diunggah Base64 ke <code>uploadimage.php</code> (<code>id=requests</code>).</li>
+            <li>Aplikasi mengambil trip aktif dari <code>triplist.php</code> lalu mengirim request ke <code>newrequest.php</code> (status <code>Menunggu</code>).</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 5 — Jastiper: Buka Trip, Edit Trip &amp; Kelola Barang</h3>
+          <ol>
+            <li><code>OpenTripScreen</code> memvalidasi tanggal <code>YYYY-MM-DD</code> lalu mengirim ke <code>newtrip.php</code>.</li>
+            <li><code>EditTripScreen</code> memuat trip &amp; barang via <code>triplist.php?trip_id=...</code> dan menyimpan ke <code>edittrip.php</code>.</li>
+            <li><code>ItemFormScreen</code> mengunggah foto ke <code>uploadimage.php</code> (<code>id=items</code>), menyimpan/edit via <code>newitem.php</code>, dan hapus via <code>deleteitem.php</code>.</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 6 — Jastiper: Dashboard (ACC/Tolak, Summary &amp; Status)</h3>
+          <ol>
+            <li>Tab Request memuat <code>requestlist.php</code>; ACC memanggil <code>accrequest.php</code> (otomatis menayangkan ke <code>items</code>), Tolak memanggil <code>rejectrequest.php</code>.</li>
+            <li>Tab Summary memuat rekap barang aktif dari <code>summaryorders.php</code> dan memajukan status lewat <code>updateitemstatus.php</code>.</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 7 — Live Trip: GPS Check-in + Selfie &amp; Peta</h3>
+          <ol>
+            <li><code>LiveTripScreen</code> memuat riwayat lokasi dari <code>checkinlist.php</code> dan menampilkannya di peta interaktif.</li>
+            <li>Jastiper mengambil GPS (<code>expo-location</code>) &amp; selfie, mengunggah ke <code>uploadimage.php</code> (<code>id=checkins</code>), lalu menyimpan via <code>checkinlocation.php</code>.</li>
+          </ol>
+        </div>
+
+        <div class="flow-card">
+          <h3>Alur 8 — Selesai, Escrow, Refund, Top-Up, Riwayat &amp; Ulasan</h3>
+          <ol>
+            <li><code>OrdersScreen</code> memuat pesanan dari <code>orderlist.php</code>.</li>
+            <li>Konfirmasi terima memanggil <code>confirmorder.php</code> (status <code>Selesai</code> &amp; cairkan saldo ke Jastiper).</li>
+            <li>Pembatalan pesanan <code>Dipesan</code> memanggil <code>cancelorder.php</code> (refund saldo, pulihkan stok, hapus order).</li>
+            <li><code>SaldoScreen</code> memakai <code>topup.php</code> &amp; <code>getsaldo.php</code>; riwayat dompet dan ulasan tersimpan di <code>AsyncStorage</code>.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="pemetaan">
+      <h2>3. Tabel Pemetaan Fungsi &amp; Lokasi File</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Alur</th>
+              <th>Tahap / Aksi Pengguna</th>
+              <th>File &amp; Fungsi Frontend</th>
+              <th>Fungsi Service (<code>api.ts</code>)</th>
+              <th>Endpoint (<code>backend/filezilla/</code>)</th>
+              <th>Tabel MySQL / Storage</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Alur 1</td>
+              <td>Auto-Login &amp; Sesi</td>
+              <td><code>src/app/_layout.tsx</code>, <code>AuthContext.tsx</code></td>
+              <td><code>getSavedSession()</code></td>
+              <td>Lokal</td>
+              <td><code>AsyncStorage</code></td>
+            </tr>
+            <tr>
+              <td>Alur 1</td>
+              <td>Login &amp; Register</td>
+              <td><code>src/app/(auth)/login.tsx</code> (<code>handleSubmit</code>)</td>
+              <td><code>login()</code>, <code>register()</code></td>
+              <td><code>login.php</code>, <code>register.php</code></td>
+              <td><code>users</code></td>
+            </tr>
+            <tr>
+              <td>Alur 1</td>
+              <td>Edit Profil &amp; Switch Role</td>
+              <td><code>profile.tsx</code> (<code>handleSaveProfile</code>), <code>AuthContext</code></td>
+              <td><code>updateProfile()</code>, <code>switchRole()</code></td>
+              <td><code>updateprofile.php</code>, <code>switchrole.php</code></td>
+              <td><code>users</code></td>
+            </tr>
+            <tr>
+              <td>Alur 2</td>
+              <td>Katalog, Search &amp; Detail Produk</td>
+              <td><code>(main)/index.tsx</code>, <code>product/[id].tsx</code></td>
+              <td><code>getCatalog()</code>, <code>getItemDetail()</code></td>
+              <td><code>cataloglist.php</code></td>
+              <td><code>items</code>, <code>trips</code>, <code>users</code>, <code>item_categories</code>, <code>categories</code></td>
+            </tr>
+            <tr>
+              <td>Alur 3</td>
+              <td>Kelola Keranjang</td>
+              <td><code>cart.tsx</code>, <code>(main)/index.tsx</code>, <code>product/[id].tsx</code></td>
+              <td><code>getCart()</code>, <code>addToCart()</code>, <code>updateCartQuantity()</code>, <code>removeCartItem()</code></td>
+              <td>Lokal</td>
+              <td><code>AsyncStorage</code> (<code>jastipgo_cart</code>)</td>
+            </tr>
+            <tr>
+              <td>Alur 3</td>
+              <td>Checkout Saldo (Escrow)</td>
+              <td><code>cart.tsx</code> (<code>handleCheckout</code>)</td>
+              <td><code>checkoutWithSaldo()</code></td>
+              <td><code>checkout.php</code></td>
+              <td><code>users</code>, <code>items</code>, <code>trips</code>, <code>orders</code>, <code>order_details</code></td>
+            </tr>
+            <tr>
+              <td>Alur 4</td>
+              <td>Custom Request + Foto</td>
+              <td><code>request.tsx</code> (<code>handleImageSelected</code>, <code>handleSubmit</code>)</td>
+              <td><code>uploadBase64Image()</code>, <code>getTrips()</code>, <code>createRequest()</code></td>
+              <td><code>uploadimage.php</code>, <code>triplist.php</code>, <code>newrequest.php</code></td>
+              <td><code>trips</code>, <code>requests</code></td>
+            </tr>
+            <tr>
+              <td>Alur 5</td>
+              <td>Buka Trip &amp; Edit Trip</td>
+              <td><code>open-trip.tsx</code>, <code>edit-trip.tsx</code></td>
+              <td><code>createTrip()</code>, <code>getTripDetail()</code>, <code>updateTrip()</code></td>
+              <td><code>newtrip.php</code>, <code>triplist.php</code>, <code>edittrip.php</code></td>
+              <td><code>trips</code>, <code>items</code>, <code>item_categories</code>, <code>categories</code></td>
+            </tr>
+            <tr>
+              <td>Alur 5</td>
+              <td>Tambah, Edit &amp; Hapus Barang</td>
+              <td><code>item-form.tsx</code> (<code>handleSave</code>, <code>handleDeleteItem</code>)</td>
+              <td><code>uploadBase64Image()</code>, <code>saveItem()</code>, <code>deleteItem()</code></td>
+              <td><code>uploadimage.php</code>, <code>newitem.php</code>, <code>deleteitem.php</code></td>
+              <td><code>items</code>, <code>categories</code>, <code>item_categories</code></td>
+            </tr>
+            <tr>
+              <td>Alur 6</td>
+              <td>Dashboard: Request &amp; Summary</td>
+              <td><code>dashboard-jastiper.tsx</code></td>
+              <td><code>getRequests()</code>, <code>approveRequest()</code>, <code>rejectRequest()</code>, <code>getSummary()</code>, <code>updateItemStatus()</code></td>
+              <td><code>requestlist.php</code>, <code>accrequest.php</code>, <code>rejectrequest.php</code>, <code>summaryorders.php</code>, <code>updateitemstatus.php</code></td>
+              <td><code>requests</code>, <code>items</code>, <code>orders</code>, <code>order_details</code>, <code>trips</code>, <code>users</code></td>
+            </tr>
+            <tr>
+              <td>Alur 7</td>
+              <td>Live Trip GPS Check-in + Peta</td>
+              <td><code>live-trip.tsx</code></td>
+              <td><code>getCheckins()</code>, <code>uploadBase64Image()</code>, <code>createCheckin()</code></td>
+              <td><code>checkinlist.php</code>, <code>uploadimage.php</code>, <code>checkinlocation.php</code></td>
+              <td><code>trip_checkins</code>, <code>trips</code>, <code>users</code></td>
+            </tr>
+            <tr>
+              <td>Alur 8</td>
+              <td>Pesanan, Terima &amp; Refund</td>
+              <td><code>orders.tsx</code></td>
+              <td><code>getOrders()</code>, <code>confirmOrderReceived()</code>, <code>cancelOrder()</code></td>
+              <td><code>orderlist.php</code>, <code>confirmorder.php</code>, <code>cancelorder.php</code></td>
+              <td><code>orders</code>, <code>order_details</code>, <code>items</code>, <code>users</code></td>
+            </tr>
+            <tr>
+              <td>Alur 8</td>
+              <td>Saldo, Top-Up, Riwayat &amp; Ulasan</td>
+              <td><code>saldo.tsx</code>, <code>orders.tsx</code>, <code>dashboard-jastiper.tsx</code></td>
+              <td><code>getSaldo()</code>, <code>topupSaldo()</code>, <code>getTransactions()</code>, <code>submitReview()</code>, <code>getReviews()</code></td>
+              <td><code>getsaldo.php</code>, <code>topup.php</code> (+ lokal)</td>
+              <td><code>users</code> + <code>AsyncStorage</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="konfigurasi">
+      <h2>4. Konfigurasi &amp; Panduan Upload FileZilla</h2>
+      <h3>Mengganti URL Server / NRP (Frontend)</h3>
+      <p>Cukup ubah konstanta di bagian atas file <code>src/constants/appConfig.ts</code> (tanpa perlu membuat file <code>.env</code>):</p>
+      <pre><code>export const API_BASE_URL = 'https://ubaya.fun/160423189';
+export const REQUEST_TIMEOUT_MS = 10000;
+export const ENABLE_OFFLINE_FALLBACK = true;</code></pre>
+
+      <h3>Mengganti Kredensial Database &amp; Upload ke Server Kampus (FileZilla)</h3>
+      <p>Edit 4 variabel koneksi di <code>backend/filezilla/connection.php</code>, lalu unggah seluruh 26 file <code>.php</code> di dalam folder <code>backend/filezilla/</code> ke folder publik NRP Anda di FileZilla:</p>
+      <pre><code>$databaseHost = "localhost";
+$databaseUser = "react_160423189";
+$databasePassword = "ubaya";
+$databaseName = "react_160423189";</code></pre>
+    </section>
+  </main>
+
+  <footer>
+    JasTipGo Technical System Flow Guide · Sinkron dengan Web Service FileZilla &amp; Database Kampus (react_160423189)
+  </footer>
+</body>
+</html>

@@ -21,6 +21,21 @@ import { useAuth } from '@/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import { WebView } from 'react-native-webview';
+import {
+  DEFAULT_MAP_COORDINATES,
+  LIVE_TRIP_SUGGESTED_LOCATIONS,
+  UPLOAD_FOLDERS,
+} from '@/constants/appConfig';
+import { TRIP_STATUS, USER_ROLES } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
+
+interface WebVideoElementLike {
+  srcObject: MediaStream | null;
+  videoWidth: number;
+  videoHeight: number;
+  play: () => Promise<void>;
+}
 
 export default function LiveTripScreen() {
   const { role, user } = useAuth();
@@ -31,26 +46,27 @@ export default function LiveTripScreen() {
 
   // Modal Check-in States
   const [modalVisible, setModalVisible] = useState(false);
-  const [locationName, setLocationName] = useState('Big C Supercenter Bangkok');
-  const [latitude, setLatitude] = useState(35.6595);
-  const [longitude, setLongitude] = useState(139.7005);
-  const [gpsAccuracy, setGpsAccuracy] = useState('8 m');
+  const [locationName, setLocationName] = useState('');
+  const [latitude, setLatitude] = useState<number>(DEFAULT_MAP_COORDINATES.latitude);
+  const [longitude, setLongitude] = useState<number>(DEFAULT_MAP_COORDINATES.longitude);
+  const [gpsAccuracy, setGpsAccuracy] = useState<string>(DEFAULT_MAP_COORDINATES.accuracyLabel);
   const [selfieUri, setSelfieUri] = useState<string | null>(null);
+  const [selfieBase64, setSelfieBase64] = useState<string | null>(null);
   const [isFetchingGps, setIsFetchingGps] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Live Camera Web & Native States
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [isCameraLoading, setIsCameraLoading] = useState(false);
-  const videoRef = useRef<any>(null);
-  const streamRef = useRef<any>(null);
+  const videoRef = useRef<WebVideoElementLike | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const stopWebCamera = () => {
     if (streamRef.current) {
       try {
-        streamRef.current.getTracks().forEach((track: any) => track.stop());
-      } catch (e) {
-        console.warn('Stop track error:', e);
+        streamRef.current.getTracks().forEach((track) => track.stop());
+      } catch (error: unknown) {
+        console.warn('Stop track error:', getErrorMessage(error, 'Failed to stop camera stream'));
       }
       streamRef.current = null;
     }
@@ -60,10 +76,13 @@ export default function LiveTripScreen() {
   const loadCheckins = async () => {
     try {
       const trips = await api.getTrips();
-      const live = trips.find((t) => t.status === 'Live' || t.status === 'Aktif') || trips[0];
-      setActiveTrip(live || null);
-      const data = await api.getCheckins();
-      setCheckins(data);
+      const liveTrip =
+        trips.find(
+          (trip) => trip.status === TRIP_STATUS.LIVE || trip.status === TRIP_STATUS.AKTIF
+        ) || trips[0];
+      setActiveTrip(liveTrip || null);
+      const checkinList = await api.getCheckins(liveTrip?.id);
+      setCheckins(checkinList);
     } finally {
       setIsLoading(false);
     }
@@ -91,8 +110,8 @@ export default function LiveTripScreen() {
             videoRef.current.play().catch(() => {});
           }
         }, 150);
-      } catch (e) {
-        console.warn('Webcam tidak dapat diakses / ditolak:', e);
+      } catch (error: unknown) {
+        console.warn('Webcam tidak dapat diakses / ditolak:', getErrorMessage(error, 'Camera error'));
         setIsCameraActive(false);
       } finally {
         setIsCameraLoading(false);
@@ -105,21 +124,22 @@ export default function LiveTripScreen() {
   const captureWebcamPhoto = () => {
     if (videoRef.current) {
       try {
-        const video = videoRef.current;
+        const videoElement = videoRef.current;
         const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 640;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.translate(canvas.width, 0);
-          ctx.scale(-1, 1);
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.width = videoElement.videoWidth || 640;
+        canvas.height = videoElement.videoHeight || 640;
+        const canvasContext = canvas.getContext('2d');
+        if (canvasContext) {
+          canvasContext.translate(canvas.width, 0);
+          canvasContext.scale(-1, 1);
+          canvasContext.drawImage(videoElement as unknown as CanvasImageSource, 0, 0, canvas.width, canvas.height);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
           setSelfieUri(dataUrl);
+          setSelfieBase64(dataUrl);
           stopWebCamera();
         }
-      } catch (err) {
-        console.warn('Capture photo error:', err);
+      } catch (error: unknown) {
+        console.warn('Capture photo error:', getErrorMessage(error, 'Failed to capture photo'));
       }
     }
   };
@@ -132,40 +152,48 @@ export default function LiveTripScreen() {
         return;
       }
 
-      const res = await ImagePicker.launchCameraAsync({
+      const pickerResult = await ImagePicker.launchCameraAsync({
         cameraType: ImagePicker.CameraType.front,
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.6,
+        base64: true,
       });
 
-      if (!res.canceled && res.assets && res.assets.length > 0) {
-        const asset = res.assets[0];
-        setSelfieUri(asset.uri);
+      if (!pickerResult.canceled && pickerResult.assets && pickerResult.assets.length > 0) {
+        const selectedAsset = pickerResult.assets[0];
+        setSelfieUri(selectedAsset.uri);
+        setSelfieBase64(selectedAsset.base64 ?? null);
       }
-    } catch (err) {
-      console.warn('Native selfie error:', err);
+    } catch (error: unknown) {
+      console.warn('Native selfie error:', getErrorMessage(error, 'Failed to launch camera'));
     }
   };
 
   const pickImageFallback = async () => {
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      const pickerResult = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.7,
+        base64: true,
       });
-      if (!res.canceled && res.assets && res.assets.length > 0) {
-        setSelfieUri(res.assets[0].uri);
+      if (!pickerResult.canceled && pickerResult.assets && pickerResult.assets.length > 0) {
+        const selectedAsset = pickerResult.assets[0];
+        setSelfieUri(selectedAsset.uri);
+        setSelfieBase64(selectedAsset.base64 ?? null);
         stopWebCamera();
       }
-    } catch (e) {
-      console.warn('Pick image fallback error:', e);
+    } catch (error: unknown) {
+      console.warn('Pick image fallback error:', getErrorMessage(error, 'Failed to pick image'));
     }
   };
 
   const handleOpenCheckinModal = async () => {
+    if (!locationName && activeTrip?.lokasi_tujuan) {
+      setLocationName(activeTrip.lokasi_tujuan);
+    }
     setModalVisible(true);
     setIsFetchingGps(true);
 
@@ -173,15 +201,15 @@ export default function LiveTripScreen() {
       // 1. Ambil izin lokasi
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status === 'granted') {
-        const loc = await Location.getCurrentPositionAsync({
+        const currentLocation = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
         });
-        setLatitude(loc.coords.latitude);
-        setLongitude(loc.coords.longitude);
-        setGpsAccuracy(`${Math.round(loc.coords.accuracy || 8)} m`);
+        setLatitude(currentLocation.coords.latitude);
+        setLongitude(currentLocation.coords.longitude);
+        setGpsAccuracy(`${Math.round(currentLocation.coords.accuracy || 10)} m`);
       }
-    } catch (e) {
-      console.warn('GPS location error:', e);
+    } catch (error: unknown) {
+      console.warn('GPS location error:', getErrorMessage(error, 'Failed to fetch GPS coordinates'));
     } finally {
       setIsFetchingGps(false);
     }
@@ -196,6 +224,20 @@ export default function LiveTripScreen() {
   };
 
   const handleSubmitCheckin = async () => {
+    if (!user) {
+      const message = 'Sesi login berakhir. Silakan masuk kembali.';
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('Sesi Berakhir', message);
+      return;
+    }
+
+    if (!activeTrip) {
+      const message = 'Belum ada trip aktif. Silakan buka trip terlebih dahulu.';
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('Perhatian', message);
+      return;
+    }
+
     if (!locationName.trim()) {
       if (Platform.OS === 'web') {
         window.alert('Perhatian: Nama lokasi toko wajib diisi.');
@@ -205,35 +247,51 @@ export default function LiveTripScreen() {
       return;
     }
 
+    if (!selfieUri) {
+      const selfieRequiredMessage =
+        'Foto selfie wajib diambil terlebih dahulu saat check-in lokasi untuk verifikasi GPS.';
+      if (Platform.OS === 'web') {
+        window.alert(`Perhatian: ${selfieRequiredMessage}`);
+      } else {
+        Alert.alert('Foto Selfie Wajib', selfieRequiredMessage);
+      }
+      return;
+    }
+
     setIsSubmitting(true);
     try {
+      let resolvedSelfieUrl = selfieUri;
+      if (selfieBase64) {
+        resolvedSelfieUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.CHECKINS, selfieBase64);
+      }
+
       await api.createCheckin({
-        trip_id: activeTrip ? activeTrip.id : 1,
-        jastiper_id: user ? user.id : 1,
+        trip_id: activeTrip.id,
+        jastiper_id: user.id,
         nama_lokasi: locationName.trim(),
         latitude,
         longitude,
-        foto_selfie_url:
-          selfieUri ||
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-        nama_trip: activeTrip ? activeTrip.nama_trip : 'Bangkok Snack & Beauty Hunt',
-        jastiper_nama: user ? user.nama : 'Kevin Jastiper',
+        foto_selfie_url: resolvedSelfieUrl,
+        nama_trip: activeTrip.nama_trip,
+        jastiper_nama: user.nama,
       });
 
       stopWebCamera();
       setModalVisible(false);
       setSelfieUri(null);
+      setSelfieBase64(null);
       await loadCheckins();
       if (Platform.OS === 'web') {
         window.alert('Berhasil: Check-in lokasi dan selfie berhasil dikirim!');
       } else {
         Alert.alert('Berhasil', 'Check-in lokasi dan selfie berhasil dikirim!');
       }
-    } catch (err: any) {
+    } catch (error: unknown) {
+      const errorMessage = getErrorMessage(error, 'Gagal mengirim check-in.');
       if (Platform.OS === 'web') {
-        window.alert(err.message || 'Gagal mengirim check-in.');
+        window.alert(errorMessage);
       } else {
-        Alert.alert('Gagal', err.message || 'Gagal mengirim check-in.');
+        Alert.alert('Gagal', errorMessage);
       }
     } finally {
       setIsSubmitting(false);
@@ -261,87 +319,87 @@ export default function LiveTripScreen() {
     const centerLat = checkins.length > 0 ? checkins[0].latitude : latitude;
     const centerLng = checkins.length > 0 ? checkins[0].longitude : longitude;
 
+    const markersJs = checkins
+      .map((checkinItem) => {
+        const isNew = checkinItem.is_new ? 'pin-new' : '';
+        const escapedName = checkinItem.nama_lokasi.replace(/'/g, "\\'");
+        const time = checkinItem.waktu_checkin || '';
+        return `
+          (function() {
+            var customIcon = L.divIcon({
+              className: 'pin-custom-wrapper',
+              html: '<div class="pin-custom ${isNew}">🏪</div>',
+              iconSize: [30, 30],
+              iconAnchor: [15, 15],
+              popupAnchor: [0, -15]
+            });
+            var marker = L.marker([${checkinItem.latitude}, ${checkinItem.longitude}], { icon: customIcon }).addTo(map);
+            marker.bindPopup('<div class="popup-box"><div class="popup-title">${escapedName}</div><div class="popup-time">🕒 ${time}</div></div>');
+            ${checkinItem.is_new ? 'marker.openPopup();' : ''}
+          })();
+        `;
+      })
+      .join('\n');
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+        <style>
+          html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #EAF0F4; }
+          .pin-custom-wrapper { background: transparent; border: none; }
+          .pin-custom {
+            background: #1B5E80;
+            color: #ffffff;
+            border: 2px solid #ffffff;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+            cursor: pointer;
+          }
+          .pin-new {
+            background: #E53935;
+            animation: pulse 1.5s infinite;
+          }
+          @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(229, 57, 53, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0); }
+          }
+          .leaflet-popup-content-wrapper {
+            border-radius: 10px;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          }
+          .popup-box { font-size: 12px; color: #1A3038; }
+          .popup-title { font-weight: 700; color: #0E364A; margin-bottom: 2px; }
+          .popup-time { font-size: 11px; color: #627F8E; }
+        </style>
+      </head>
+      <body>
+        <div id="map"></div>
+        <script>
+          var map = L.map('map', { zoomControl: true, attributionControl: false }).setView([${centerLat}, ${centerLng}], 14);
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19
+          }).addTo(map);
+
+          ${markersJs}
+        </script>
+      </body>
+      </html>
+    `;
+
     if (Platform.OS === 'web') {
-      const markersJs = checkins
-        .map((chk) => {
-          const isNew = chk.is_new ? 'pin-new' : '';
-          const escapedName = chk.nama_lokasi.replace(/'/g, "\\'");
-          const time = chk.waktu_checkin || '';
-          return `
-            (function() {
-              var customIcon = L.divIcon({
-                className: 'pin-custom-wrapper',
-                html: '<div class="pin-custom ${isNew}">🏪</div>',
-                iconSize: [30, 30],
-                iconAnchor: [15, 15],
-                popupAnchor: [0, -15]
-              });
-              var marker = L.marker([${chk.latitude}, ${chk.longitude}], { icon: customIcon }).addTo(map);
-              marker.bindPopup('<div class="popup-box"><div class="popup-title">${escapedName}</div><div class="popup-time">🕒 ${time}</div></div>');
-              ${chk.is_new ? 'marker.openPopup();' : ''}
-            })();
-          `;
-        })
-        .join('\n');
-
-      const htmlContent = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-          <style>
-            html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #EAF0F4; }
-            .pin-custom-wrapper { background: transparent; border: none; }
-            .pin-custom {
-              background: #1B5E80;
-              color: #ffffff;
-              border: 2px solid #ffffff;
-              border-radius: 50%;
-              width: 30px;
-              height: 30px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-size: 14px;
-              box-shadow: 0 3px 8px rgba(0,0,0,0.35);
-              cursor: pointer;
-            }
-            .pin-new {
-              background: #E53935;
-              animation: pulse 1.5s infinite;
-            }
-            @keyframes pulse {
-              0% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.7); }
-              70% { box-shadow: 0 0 0 10px rgba(229, 57, 53, 0); }
-              100% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0); }
-            }
-            .leaflet-popup-content-wrapper {
-              border-radius: 10px;
-              box-shadow: 0 3px 10px rgba(0,0,0,0.2);
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            }
-            .popup-box { font-size: 12px; color: #1A3038; }
-            .popup-title { font-weight: 700; color: #0E364A; margin-bottom: 2px; }
-            .popup-time { font-size: 11px; color: #627F8E; }
-          </style>
-        </head>
-        <body>
-          <div id="map"></div>
-          <script>
-            var map = L.map('map', { zoomControl: true, attributionControl: false }).setView([${centerLat}, ${centerLng}], 14);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              maxZoom: 19
-            }).addTo(map);
-
-            ${markersJs}
-          </script>
-        </body>
-        </html>
-      `;
-
       return React.createElement('iframe', {
         key: `map-${checkins.length}-${centerLat}-${centerLng}`,
         srcDoc: htmlContent,
@@ -350,19 +408,19 @@ export default function LiveTripScreen() {
           width: '100%',
           height: '100%',
           border: 'none',
-          borderRadius: 20,
         },
       });
     }
 
     return (
-      <View style={styles.nativeMapFallback}>
-        <Ionicons name="map" size={36} color={JasTipColors.primary} />
-        <Text style={styles.nativeMapTitle}>Peta Riil Interaktif Aktif</Text>
-        <Text style={styles.nativeMapSub}>
-          {checkins.length} titik toko terpantau di koordinat GPS riil
-        </Text>
-      </View>
+      <WebView
+        key={`map-native-${checkins.length}-${centerLat}-${centerLng}`}
+        originWhitelist={['*']}
+        source={{ html: htmlContent }}
+        style={{ width: '100%', height: '100%' }}
+        javaScriptEnabled
+        domStorageEnabled
+      />
     );
   };
 
@@ -394,11 +452,13 @@ export default function LiveTripScreen() {
             <View style={styles.liveBadge}>
               <Text style={styles.liveBadgeText}>Live Trip</Text>
             </View>
-            <Text style={styles.tripNameText}>{activeTrip ? activeTrip.nama_trip : 'Tokyo Spring Trip'}</Text>
+            <Text style={styles.tripNameText}>
+              {activeTrip ? activeTrip.nama_trip : 'Belum ada trip aktif'}
+            </Text>
           </View>
 
           {/* Jastiper Action: Check-in Button */}
-          {role === 'Jastiper' && (
+          {role === USER_ROLES.JASTIPER && (
             <TouchableOpacity
               style={styles.checkinActionBtn}
               onPress={handleOpenCheckinModal}
@@ -414,20 +474,20 @@ export default function LiveTripScreen() {
         <View style={styles.timelineSection}>
           <Text style={styles.sectionHeading}>Riwayat check-in</Text>
 
-          {checkins.map((item, idx) => (
-            <View key={item.id} style={styles.timelineItem}>
+          {checkins.map((checkinItem, checkinIndex) => (
+            <View key={checkinItem.id} style={styles.timelineItem}>
               {/* Timeline Connector Line */}
               <View style={styles.timelineLineContainer}>
-                <View style={[styles.timelineNode, item.is_new && styles.timelineNodeNew]} />
-                {idx < checkins.length - 1 && <View style={styles.timelineLine} />}
+                <View style={[styles.timelineNode, checkinItem.is_new && styles.timelineNodeNew]} />
+                {checkinIndex < checkins.length - 1 && <View style={styles.timelineLine} />}
               </View>
 
               {/* Checkin Card */}
               <View style={styles.checkinCard}>
                 <View style={styles.checkinHeaderRow}>
-                  {item.foto_selfie_url ? (
+                  {checkinItem.foto_selfie_url ? (
                     <Image
-                      source={{ uri: item.foto_selfie_url }}
+                      source={{ uri: checkinItem.foto_selfie_url }}
                       style={styles.selfieAvatar}
                     />
                   ) : (
@@ -436,10 +496,10 @@ export default function LiveTripScreen() {
                     </View>
                   )}
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.locationTitle}>{item.nama_lokasi}</Text>
-                    <Text style={styles.checkinTime}>{item.waktu_checkin}</Text>
+                    <Text style={styles.locationTitle}>{checkinItem.nama_lokasi}</Text>
+                    <Text style={styles.checkinTime}>{checkinItem.waktu_checkin}</Text>
                   </View>
-                  {item.is_new ? (
+                  {checkinItem.is_new ? (
                     <View style={styles.newBadge}>
                       <Text style={styles.newBadgeText}>Terbaru</Text>
                     </View>
@@ -533,27 +593,16 @@ export default function LiveTripScreen() {
                 placeholderTextColor={JasTipColors.textMuted}
               />
               <View style={styles.chipsRow}>
-                <TouchableOpacity
-                  style={styles.suggestionChip}
-                  onPress={() => setLocationName('Big C Supercenter Bangkok')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.suggestionChipText}>+ Big C Bangkok</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.suggestionChip}
-                  onPress={() => setLocationName('Siam Paragon')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.suggestionChipText}>+ Siam Paragon</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.suggestionChip}
-                  onPress={() => setLocationName('Don Quijote Shibuya')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.suggestionChipText}>+ Don Quijote</Text>
-                </TouchableOpacity>
+                {LIVE_TRIP_SUGGESTED_LOCATIONS.map((suggestedLocation) => (
+                  <TouchableOpacity
+                    key={suggestedLocation}
+                    style={styles.suggestionChip}
+                    onPress={() => setLocationName(suggestedLocation)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.suggestionChipText}>+ {suggestedLocation}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
             </View>
 
@@ -580,6 +629,7 @@ export default function LiveTripScreen() {
                 style={styles.retakeBtn}
                 onPress={() => {
                   setSelfieUri(null);
+                  setSelfieBase64(null);
                   startWebCamera();
                 }}
               >
@@ -621,89 +671,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#DDE9F0',
     position: 'relative',
     overflow: 'hidden',
-  },
-  nativeMapFallback: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#E7F0F5',
-  },
-  nativeMapTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: JasTipColors.text,
-    marginTop: 8,
-  },
-  nativeMapSub: {
-    fontSize: 12,
-    color: JasTipColors.textSecondary,
-    marginTop: 2,
-  },
-  mapGraphic: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#D2E3ED',
-    position: 'relative',
-  },
-  mapRoad1: {
-    position: 'absolute',
-    top: 40,
-    left: -40,
-    width: 450,
-    height: 18,
-    backgroundColor: '#FFFFFF',
-    transform: [{ rotate: '25deg' }],
-  },
-  mapRoad2: {
-    position: 'absolute',
-    top: 100,
-    left: -20,
-    width: 450,
-    height: 14,
-    backgroundColor: '#FFFFFF',
-    transform: [{ rotate: '-15deg' }],
-  },
-  mapRiver: {
-    position: 'absolute',
-    bottom: -20,
-    left: 0,
-    right: 0,
-    height: 50,
-    backgroundColor: '#BFD9E8',
-  },
-  mapPinWrapper: {
-    position: 'absolute',
-    alignItems: 'center',
-  },
-  mapPinDot: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: JasTipColors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  mapPinDotNew: {
-    backgroundColor: '#E53E3E',
-  },
-  mapPinLabel: {
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    marginTop: 2,
-  },
-  mapPinLabelText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: JasTipColors.text,
   },
   liveIndicator: {
     position: 'absolute',

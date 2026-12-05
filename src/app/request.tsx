@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,75 +15,113 @@ import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { ImagePickerSheet } from '@/components/common/ImagePickerSheet';
 import { api } from '@/services/api';
+import { Trip } from '@/types/jastip';
 import { useAuth } from '@/context/AuthContext';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { PLACEHOLDER_IMAGE_URLS, UPLOAD_FOLDERS } from '@/constants/appConfig';
+import { TRIP_STATUS } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
 export default function RequestScreen() {
   const router = useRouter();
   const { user } = useAuth();
 
-  const [namaBarang, setNamaBarang] = useState('');
-  const [perkiraanHarga, setPerkiraanHarga] = useState('');
-  const [catatan, setCatatan] = useState('');
-  const [fotoUrl, setFotoUrl] = useState('');
+  const [activeTrips, setActiveTrips] = useState<Trip[]>([]);
+  const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
+  const [itemName, setItemName] = useState('');
+  const [estimatedPriceText, setEstimatedPriceText] = useState('');
+  const [notes, setNotes] = useState('');
+  const [referencePhotoUrl, setReferencePhotoUrl] = useState('');
   const [isPickerVisible, setIsPickerVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleImageSelected = async (base64: string, uri: string) => {
-    setFotoUrl(uri);
+  useEffect(() => {
+    let isMounted = true;
+    (async () => {
+      try {
+        const allTrips = await api.getTrips();
+        const openTrips = allTrips.filter(
+          (trip) => trip.status === TRIP_STATUS.LIVE || trip.status === TRIP_STATUS.AKTIF
+        );
+        const usableTrips = openTrips.length > 0 ? openTrips : allTrips;
+        if (isMounted) {
+          setActiveTrips(usableTrips);
+          if (usableTrips.length > 0) {
+            setSelectedTripId(usableTrips[0].id);
+          }
+        }
+      } catch (error: unknown) {
+        console.warn('Gagal memuat daftar trip:', getErrorMessage(error, 'Trip load error'));
+      }
+    })();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleImageSelected = async (base64Data: string, localUri: string) => {
+    setReferencePhotoUrl(localUri);
     try {
-      const uploadedUrl = await api.uploadBase64Image('requests', base64);
-      setFotoUrl(uploadedUrl);
-    } catch (e) {
-      console.warn('Upload error:', e);
+      const uploadedUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.REQUESTS, base64Data);
+      setReferencePhotoUrl(uploadedUrl);
+    } catch (error: unknown) {
+      console.warn('Upload error:', getErrorMessage(error, 'Failed to upload reference image'));
     }
   };
 
   const handleSubmit = async () => {
-    if (!namaBarang.trim()) {
+    if (!user) {
+      Alert.alert('Sesi berakhir', 'Silakan login kembali untuk mengirim request.');
+      return;
+    }
+    if (!itemName.trim()) {
       Alert.alert('Perhatian', 'Nama barang wajib diisi.');
       return;
     }
-    const numHarga = Number(perkiraanHarga.replace(/[^0-9]/g, ''));
-    if (!numHarga || numHarga <= 0) {
+    const parsedPrice = Number(estimatedPriceText.replace(/[^0-9]/g, ''));
+    if (!parsedPrice || parsedPrice <= 0) {
       Alert.alert('Perhatian', 'Perkiraan harga tidak valid.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const trips = await api.getTrips();
-      const activeTrip = trips.find((t) => t.status === 'Live' || t.status === 'Aktif') || trips[0];
+      const targetTrip =
+        activeTrips.find((trip) => trip.id === selectedTripId) || activeTrips[0];
+      if (!targetTrip) {
+        throw new Error('Trip aktif belum tersedia. Silakan coba beberapa saat lagi.');
+      }
 
       await api.createRequest({
-        user_id: user ? user.id : 2,
-        trip_id: activeTrip ? activeTrip.id : 1,
-        nama_barang: namaBarang.trim(),
-        perkiraan_harga: numHarga,
-        catatan: catatan.trim(),
-        foto_referensi:
-          fotoUrl ||
-          'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=400&q=80',
-        pemohon_nama: user ? user.nama : 'Penitip',
-        nama_trip: activeTrip ? activeTrip.nama_trip : 'Bangkok Snack & Beauty Hunt',
+        user_id: user.id,
+        trip_id: targetTrip.id,
+        nama_barang: itemName.trim(),
+        perkiraan_harga: parsedPrice,
+        catatan: notes.trim(),
+        foto_referensi: referencePhotoUrl || PLACEHOLDER_IMAGE_URLS.request,
+        pemohon_nama: user.nama,
+        nama_trip: targetTrip.nama_trip,
       });
 
       if (Platform.OS === 'web') {
-        window.alert('Request Titipan Berhasil Dikirim!\n\nPesanan titipan kamu sudah diajukan ke Jastiper dan otomatis tampil di halaman Pesanan Saya.');
-        router.replace('/(main)/orders' as any);
+        window.alert(
+          'Request Titipan Berhasil Dikirim!\n\nPermintaan titipan kamu sudah dikirim ke Jastiper. Setelah di-ACC oleh Jastiper, barang akan otomatis tayang di Katalog.'
+        );
+        router.replace('/(main)' as Href);
       } else {
         Alert.alert(
           'Request Dikirim!',
-          'Permintaan titipan kamu telah diajukan ke Jastiper dan otomatis tampil di halaman Pesanan Saya.',
-          [{ text: 'Lihat Pesanan', onPress: () => router.replace('/(main)/orders' as any) }]
+          'Permintaan titipan kamu telah diajukan ke Jastiper. Setelah di-ACC, barang akan otomatis tayang di Katalog.',
+          [{ text: 'Kembali ke Katalog', onPress: () => router.replace('/(main)' as Href) }]
         );
       }
-    } catch (err: any) {
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal mengirim request.');
       if (Platform.OS === 'web') {
-        window.alert(err.message || 'Gagal mengirim request.');
+        window.alert(message);
       } else {
-        Alert.alert('Gagal', err.message || 'Gagal mengirim request.');
+        Alert.alert('Gagal', message);
       }
     } finally {
       setIsSubmitting(false);
@@ -109,8 +147,8 @@ export default function RequestScreen() {
           onPress={() => setIsPickerVisible(true)}
           activeOpacity={0.8}
         >
-          {fotoUrl ? (
-            <Image source={{ uri: fotoUrl }} style={styles.previewImage} resizeMode="cover" />
+          {referencePhotoUrl ? (
+            <Image source={{ uri: referencePhotoUrl }} style={styles.previewImage} resizeMode="cover" />
           ) : (
             <View style={styles.placeholderCenter}>
               <Ionicons name="image-outline" size={32} color={JasTipColors.primary} style={{ marginBottom: 6 }} />
@@ -121,13 +159,36 @@ export default function RequestScreen() {
 
         {/* Form Container */}
         <View style={styles.formContainer}>
+          {activeTrips.length > 0 && (
+            <View style={{ marginBottom: 14 }}>
+              <Text style={styles.fieldLabel}>Pilih trip tujuan</Text>
+              <View style={styles.tripChipsWrap}>
+                {activeTrips.map((trip) => {
+                  const isSelected = trip.id === selectedTripId;
+                  return (
+                    <TouchableOpacity
+                      key={trip.id}
+                      style={[styles.tripChip, isSelected && styles.tripChipActive]}
+                      onPress={() => setSelectedTripId(trip.id)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.tripChipText, isSelected && styles.tripChipTextActive]}>
+                        {trip.nama_trip}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
           <Text style={styles.fieldLabel}>Nama barang</Text>
           <TextInput
             style={styles.inputField}
             placeholder="mis. Sushi Roll Mini"
             placeholderTextColor={JasTipColors.textMuted}
-            value={namaBarang}
-            onChangeText={setNamaBarang}
+            value={itemName}
+            onChangeText={setItemName}
           />
 
           <Text style={styles.fieldLabel}>Perkiraan harga (Rp)</Text>
@@ -135,8 +196,8 @@ export default function RequestScreen() {
             style={styles.inputField}
             placeholder="90000"
             placeholderTextColor={JasTipColors.textMuted}
-            value={perkiraanHarga}
-            onChangeText={setPerkiraanHarga}
+            value={estimatedPriceText}
+            onChangeText={setEstimatedPriceText}
             keyboardType="numeric"
           />
 
@@ -145,8 +206,8 @@ export default function RequestScreen() {
             style={[styles.inputField, styles.textArea]}
             placeholder="Varian rasa, ukuran, atau spesifikasi khusus..."
             placeholderTextColor={JasTipColors.textMuted}
-            value={catatan}
-            onChangeText={setCatatan}
+            value={notes}
+            onChangeText={setNotes}
             multiline
             numberOfLines={3}
           />
@@ -232,6 +293,32 @@ const styles = StyleSheet.create({
     padding: 18,
     borderWidth: 1,
     borderColor: '#E2ECF2',
+  },
+  tripChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tripChip: {
+    backgroundColor: '#EDF4F8',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#D6E4ED',
+  },
+  tripChipActive: {
+    backgroundColor: JasTipColors.primary,
+    borderColor: JasTipColors.primary,
+  },
+  tripChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: JasTipColors.textSecondary,
+  },
+  tripChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   fieldLabel: {
     fontSize: 13,

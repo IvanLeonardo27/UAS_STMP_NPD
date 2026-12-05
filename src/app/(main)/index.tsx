@@ -15,18 +15,22 @@ import { HeaderBar } from '@/components/common/HeaderBar';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
 import { Item } from '@/types/jastip';
 import { api } from '@/services/api';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { Href, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
+import { ALL_FILTER_OPTION, CATALOG_FILTER_CATEGORIES } from '@/constants/appConfig';
+import { USER_ROLES } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
-const CATEGORIES = ['Semua', 'Kuliner', 'Oleh-oleh', 'Kosmetik', 'Fashion'];
+const CATEGORIES = [...CATALOG_FILTER_CATEGORIES];
 
 export default function CatalogScreen() {
   const router = useRouter();
-  const { role } = useAuth();
+  const { role, user } = useAuth();
+  const currentUserId = user?.id;
 
   const [items, setItems] = useState<Item[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState('Semua');
+  const [selectedCategory, setSelectedCategory] = useState<string>(ALL_FILTER_OPTION);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -35,35 +39,37 @@ export default function CatalogScreen() {
   // useFocusEffect agar badge keranjang selalu ter-update otomatis saat kembali ke halaman ini
   useFocusEffect(
     useCallback(() => {
-      let active = true;
+      let isActive = true;
       (async () => {
         try {
-          const data = await api.getCatalog(searchQuery, selectedCategory);
-          if (active) setItems(data);
-          const cart = await api.getCart();
-          if (active) setCartCount(cart.reduce((sum, it) => sum + it.qty, 0));
-        } catch (err) {
-          console.warn('Failed to load catalog:', err);
+          const catalogData = await api.getCatalog(searchQuery, selectedCategory);
+          if (isActive) setItems(catalogData);
+          const cartItems = await api.getCart(currentUserId);
+          if (isActive) {
+            setCartCount(cartItems.reduce((total, cartItem) => total + cartItem.qty, 0));
+          }
+        } catch (error: unknown) {
+          console.warn('Failed to load catalog:', getErrorMessage(error, 'Unknown catalog error'));
         } finally {
-          if (active) {
+          if (isActive) {
             setIsLoading(false);
             setRefreshing(false);
           }
         }
       })();
       return () => {
-        active = false;
+        isActive = false;
       };
-    }, [searchQuery, selectedCategory])
+    }, [searchQuery, selectedCategory, currentUserId])
   );
 
-  const onRefresh = async () => {
+  const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      const data = await api.getCatalog(searchQuery, selectedCategory);
-      setItems(data);
-      const cart = await api.getCart();
-      setCartCount(cart.reduce((sum, it) => sum + it.qty, 0));
+      const catalogData = await api.getCatalog(searchQuery, selectedCategory);
+      setItems(catalogData);
+      const cartItems = await api.getCart(user?.id);
+      setCartCount(cartItems.reduce((total, cartItem) => total + cartItem.qty, 0));
     } finally {
       setRefreshing(false);
     }
@@ -71,10 +77,12 @@ export default function CatalogScreen() {
 
   const handleAddToCart = async (item: Item) => {
     if (item.stok <= 0) return;
-    const { cart, remainingStock } = await api.addToCart(item, 1);
-    setCartCount(cart.reduce((sum, it) => sum + it.qty, 0));
-    setItems((prev) =>
-      prev.map((it) => (it.id === item.id ? { ...it, stok: remainingStock } : it))
+    const { cart, remainingStock } = await api.addToCart(item, 1, user?.id);
+    setCartCount(cart.reduce((total, cartItem) => total + cartItem.qty, 0));
+    setItems((prevItems) =>
+      prevItems.map((catalogItem) =>
+        catalogItem.id === item.id ? { ...catalogItem, stok: remainingStock } : catalogItem
+      )
     );
   };
 
@@ -85,7 +93,7 @@ export default function CatalogScreen() {
       <TouchableOpacity
         style={styles.card}
         activeOpacity={0.85}
-        onPress={() => router.push({ pathname: '/product/[id]', params: { id: item.id } } as any)}
+        onPress={() => router.push({ pathname: '/product/[id]', params: { id: String(item.id) } } as Href)}
       >
         {/* Foto Barang */}
         <View style={styles.imageWrapper}>
@@ -110,9 +118,9 @@ export default function CatalogScreen() {
           {/* Category Chips */}
           <View style={styles.categoryBadgeRow}>
             {item.category_list && item.category_list.length > 0 ? (
-              item.category_list.slice(0, 2).map((cat, idx) => (
-                <View key={idx} style={styles.categoryChip}>
-                  <Text style={styles.categoryChipText}>{cat}</Text>
+              item.category_list.slice(0, 2).map((categoryName, categoryIndex) => (
+                <View key={categoryIndex} style={styles.categoryChip}>
+                  <Text style={styles.categoryChipText}>{categoryName}</Text>
                 </View>
               ))
             ) : (
@@ -146,16 +154,16 @@ export default function CatalogScreen() {
         title="Jelajah Titipan"
         rightAction={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {role === 'Penitip' && (
+            {role === USER_ROLES.PENITIP && (
               <TouchableOpacity
-                onPress={() => router.push('/request' as any)}
+                onPress={() => router.push('/request' as Href)}
                 style={styles.headerIconBtn}
               >
                 <Ionicons name="add-circle-outline" size={24} color="#FFFFFF" />
               </TouchableOpacity>
             )}
             <TouchableOpacity
-              onPress={() => router.push('/cart' as any)}
+              onPress={() => router.push('/cart' as Href)}
               style={styles.headerIconBtn}
             >
               <Ionicons name="cart-outline" size={24} color="#FFFFFF" />
@@ -228,7 +236,7 @@ export default function CatalogScreen() {
           contentContainerStyle={styles.listContent}
           columnWrapperStyle={styles.columnWrapper}
           renderItem={renderItem}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="cube-outline" size={48} color={JasTipColors.textMuted} />

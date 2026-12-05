@@ -14,19 +14,22 @@ import {
 } from 'react-native';
 import { JasTipColors } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { UserRole } from '@/types/jastip';
+import { USER_ROLES } from '@/constants/status';
+import { DEMO_LOGIN_ACCOUNTS } from '@/constants/appConfig';
+import { getErrorMessage } from '@/utils/error';
 
 export default function LoginScreen() {
   const { login, register } = useAuth();
   const router = useRouter();
 
   const [mode, setMode] = useState<'Masuk' | 'Daftar'>('Masuk');
-  const [selectedRole, setSelectedRole] = useState<UserRole>('Penitip');
+  const [selectedRole, setSelectedRole] = useState<UserRole>(USER_ROLES.PENITIP);
 
   // Form states
-  const [nama, setNama] = useState('');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -56,7 +59,7 @@ export default function LoginScreen() {
     } = {};
     let errorMsg = '';
 
-    if (mode === 'Daftar' && !nama.trim()) {
+    if (mode === 'Daftar' && !fullName.trim()) {
       newErrors.nama = true;
     }
     if (!email.trim()) {
@@ -111,48 +114,43 @@ export default function LoginScreen() {
     try {
       if (mode === 'Masuk') {
         await login(email.trim(), password);
-        router.replace('/(main)' as any);
+        router.replace('/(main)' as Href);
       } else {
-        await register(nama.trim(), email.trim(), password, selectedRole);
+        await register(fullName.trim(), email.trim(), password, selectedRole);
         if (Platform.OS === 'web') {
           window.alert('Akun berhasil dibuat! Silakan masuk ke aplikasi.');
-          router.replace('/(main)' as any);
+          router.replace('/(main)' as Href);
         } else {
           Alert.alert('Berhasil', 'Akun berhasil dibuat!', [
-            { text: 'Lanjut', onPress: () => router.replace('/(main)' as any) },
+            { text: 'Lanjut', onPress: () => router.replace('/(main)' as Href) },
           ]);
         }
       }
-    } catch (err: any) {
-      const failMsg = err.message || 'Terjadi kesalahan saat autentikasi.';
-      setErrorMessage(failMsg);
-      if (failMsg.toLowerCase().includes('sandi') || failMsg.toLowerCase().includes('password')) {
+    } catch (error: unknown) {
+      const failMessage = getErrorMessage(error, 'Terjadi kesalahan saat autentikasi.');
+      setErrorMessage(failMessage);
+      if (failMessage.toLowerCase().includes('sandi') || failMessage.toLowerCase().includes('password')) {
         setFieldErrors({ password: true });
-      } else if (failMsg.toLowerCase().includes('email')) {
+      } else if (failMessage.toLowerCase().includes('email')) {
         setFieldErrors({ email: true });
       }
       if (Platform.OS === 'web') {
-        window.alert(`Gagal: ${failMsg}`);
+        window.alert(`Gagal: ${failMessage}`);
       } else {
-        Alert.alert('Gagal', failMsg);
+        Alert.alert('Gagal', failMessage);
       }
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const quickDemoLogin = (roleType: UserRole) => {
+  const handleFillDemoAccount = (roleType: UserRole) => {
     setErrorMessage(null);
     setFieldErrors({});
-    if (roleType === 'Penitip') {
-      setEmail('rani@email.com');
-      setPassword('123456');
-      setSelectedRole('Penitip');
-    } else {
-      setEmail('kevin@jastipgo.com');
-      setPassword('123456');
-      setSelectedRole('Jastiper');
-    }
+    const demoAccount = DEMO_LOGIN_ACCOUNTS[roleType];
+    setEmail(demoAccount.email);
+    setPassword(demoAccount.password);
+    setSelectedRole(roleType);
   };
 
   return (
@@ -208,9 +206,9 @@ export default function LoginScreen() {
                 style={[styles.inputField, fieldErrors.nama && styles.inputFieldError]}
                 placeholder="Nama lengkap"
                 placeholderTextColor={JasTipColors.textMuted}
-                value={nama}
-                onChangeText={(val) => {
-                  setNama(val);
+                value={fullName}
+                onChangeText={(value) => {
+                  setFullName(value);
                   if (fieldErrors.nama) clearFieldError('nama');
                 }}
                 autoCapitalize="words"
@@ -293,48 +291,54 @@ export default function LoginScreen() {
           {/* Peran Selector */}
           <View style={{ marginBottom: 14 }}>
             <Text style={{ fontSize: 12, fontWeight: '600', color: JasTipColors.textSecondary, marginBottom: 6 }}>
-              {mode === 'Daftar' ? 'Pilih Peran Akun (Paten):' : 'Pilihan Akun:'}
+              {mode === 'Daftar' ? 'Pilih Peran Awal Akun:' : 'Pilihan Peran:'}
             </Text>
             <View style={styles.roleWrapper}>
               <TouchableOpacity
-                style={[styles.rolePill, selectedRole === 'Penitip' && styles.rolePillActive]}
-                onPress={() => setSelectedRole('Penitip')}
+                style={[styles.rolePill, selectedRole === USER_ROLES.PENITIP && styles.rolePillActive]}
+                onPress={() => setSelectedRole(USER_ROLES.PENITIP)}
               >
                 <Ionicons
                   name="bag-handle-outline"
                   size={15}
-                  color={selectedRole === 'Penitip' ? '#FFFFFF' : JasTipColors.textSecondary}
+                  color={selectedRole === USER_ROLES.PENITIP ? '#FFFFFF' : JasTipColors.textSecondary}
                   style={{ marginRight: 6 }}
                 />
                 <Text
-                  style={[styles.rolePillText, selectedRole === 'Penitip' && styles.rolePillTextActive]}
+                  style={[
+                    styles.rolePillText,
+                    selectedRole === USER_ROLES.PENITIP && styles.rolePillTextActive,
+                  ]}
                 >
-                  Penitip
+                  {USER_ROLES.PENITIP}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.rolePill, selectedRole === 'Jastiper' && styles.rolePillActive]}
-                onPress={() => setSelectedRole('Jastiper')}
+                style={[styles.rolePill, selectedRole === USER_ROLES.JASTIPER && styles.rolePillActive]}
+                onPress={() => setSelectedRole(USER_ROLES.JASTIPER)}
               >
                 <Ionicons
                   name="airplane-outline"
                   size={15}
-                  color={selectedRole === 'Jastiper' ? '#FFFFFF' : JasTipColors.textSecondary}
+                  color={selectedRole === USER_ROLES.JASTIPER ? '#FFFFFF' : JasTipColors.textSecondary}
                   style={{ marginRight: 6 }}
                 />
                 <Text
-                  style={[styles.rolePillText, selectedRole === 'Jastiper' && styles.rolePillTextActive]}
+                  style={[
+                    styles.rolePillText,
+                    selectedRole === USER_ROLES.JASTIPER && styles.rolePillTextActive,
+                  ]}
                 >
-                  Jastiper
+                  {USER_ROLES.JASTIPER}
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
 
           <View style={styles.infoBanner}>
-            <Ionicons name="shield-checkmark-outline" size={16} color="#7A6014" style={{ marginRight: 6 }} />
+            <Ionicons name="swap-horizontal-outline" size={16} color="#7A6014" style={{ marginRight: 6 }} />
             <Text style={styles.infoBannerText}>
-              Peran akun bersifat paten sesuai pilihan pendaftaran akun.
+              Satu akun dapat berperan sebagai Penitip maupun Jastiper dan dapat diganti kapan saja di halaman Profil.
             </Text>
           </View>
 
@@ -358,15 +362,15 @@ export default function LoginScreen() {
             <View style={styles.demoRow}>
               <TouchableOpacity
                 style={styles.demoChip}
-                onPress={() => quickDemoLogin('Penitip')}
+                onPress={() => handleFillDemoAccount(USER_ROLES.PENITIP)}
               >
-                <Text style={styles.demoChipText}>Penitip (Rani)</Text>
+                <Text style={styles.demoChipText}>{DEMO_LOGIN_ACCOUNTS[USER_ROLES.PENITIP].label}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.demoChip}
-                onPress={() => quickDemoLogin('Jastiper')}
+                onPress={() => handleFillDemoAccount(USER_ROLES.JASTIPER)}
               >
-                <Text style={styles.demoChipText}>Jastiper (Kevin)</Text>
+                <Text style={styles.demoChipText}>{DEMO_LOGIN_ACCOUNTS[USER_ROLES.JASTIPER].label}</Text>
               </TouchableOpacity>
             </View>
           </View>

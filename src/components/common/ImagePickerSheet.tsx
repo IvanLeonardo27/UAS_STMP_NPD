@@ -11,6 +11,7 @@ import {
 import { JasTipColors } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { getErrorMessage } from '@/utils/error';
 
 interface ImagePickerSheetProps {
   visible: boolean;
@@ -28,7 +29,7 @@ export function ImagePickerSheet({ visible, onClose, onImageSelected }: ImagePic
       }
 
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 4],
         quality: 0.6,
@@ -40,8 +41,8 @@ export function ImagePickerSheet({ visible, onClose, onImageSelected }: ImagePic
         onImageSelected(asset.base64 || '', asset.uri);
         onClose();
       }
-    } catch (err) {
-      console.warn('Camera error:', err);
+    } catch (error: unknown) {
+      console.warn('Camera error:', getErrorMessage(error, 'Camera failure'));
       Alert.alert('Error', 'Gagal membuka kamera.');
     }
   };
@@ -55,7 +56,7 @@ export function ImagePickerSheet({ visible, onClose, onImageSelected }: ImagePic
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 4],
         quality: 0.6,
@@ -67,8 +68,8 @@ export function ImagePickerSheet({ visible, onClose, onImageSelected }: ImagePic
         onImageSelected(asset.base64 || '', asset.uri);
         onClose();
       }
-    } catch (err) {
-      console.warn('Gallery error:', err);
+    } catch (error: unknown) {
+      console.warn('Gallery error:', getErrorMessage(error, 'Gallery failure'));
       Alert.alert('Error', 'Gagal membuka galeri.');
     }
   };

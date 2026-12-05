@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname, useRouter } from 'expo-router';
+import { DarkTheme, DefaultTheme, Href, Stack, ThemeProvider, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, useColorScheme, View } from 'react-native';
@@ -34,10 +34,10 @@ function NavigationGate() {
 
     if (!isLoggedIn && !inAuthGroup) {
       // Auto-Login: Belum login, arahkan ke layar login
-      router.replace('/(auth)/login' as any);
+      router.replace('/(auth)/login' as Href);
     } else if (isLoggedIn && inAuthGroup) {
-      // Auto-Login: Sesi sudah ada di SharedPreferences/AsyncStorage, langsung ke main
-      router.replace('/(main)' as any);
+      // Auto-Login: Sesi sudah ada di AsyncStorage, langsung ke main
+      router.replace('/(main)' as Href);
     }
   }, [isLoggedIn, isLoading, pathname, router]);
 

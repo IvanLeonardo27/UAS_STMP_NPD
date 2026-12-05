@@ -2,49 +2,87 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   User,
   Item,
+  SaveItemPayload,
   Trip,
   CustomRequest,
   CartItem,
   Order,
   TripCheckin,
   OrderSummaryItem,
+  OrderSummaryResponse,
   UserRole,
   WalletTransaction,
-  JastipReview
+  JastipReview,
 } from '@/types/jastip';
+import {
+  ALL_FILTER_OPTION,
+  API_BASE_URL,
+  APP_CATEGORIES,
+  DEFAULT_BALANCE,
+  ENABLE_OFFLINE_FALLBACK,
+  PLACEHOLDER_IMAGE_URLS,
+  REQUEST_TIMEOUT_MS,
+  STORAGE_KEYS,
+} from '@/constants/appConfig';
+import {
+  ORDER_STATUS,
+  REQUEST_STATUS,
+  SUMMARY_STATUS,
+  TRIP_STATUS,
+  UpdatableOrderItemStatus,
+  USER_ROLES,
+  WALLET_TRANSACTION_TYPE,
+} from '@/constants/status';
+import { formatDateTimeToSql, formatTimeHm } from '@/utils/date';
+import { getErrorMessage } from '@/utils/error';
 
-// Ganti NRP di sini sesuai kebutuhan server ubaya.fun
-export const API_BASE_URL = 'https://ubaya.fun/160423189';
+export { API_BASE_URL };
 
-// Storage Keys
-const STORAGE_KEYS = {
-  USER_SESSION: 'jastipgo_user_session',
-  USERS: 'jastipgo_users',
-  ITEMS: 'jastipgo_items',
-  TRIPS: 'jastipgo_trips',
-  REQUESTS: 'jastipgo_requests',
-  CART: 'jastipgo_cart',
-  ORDERS: 'jastipgo_orders',
-  CHECKINS: 'jastipgo_checkins',
-  TRANSACTIONS: 'jastipgo_transactions',
-};
+// Format umum balasan JSON dari file PHP di backend/filezilla/
+interface PhpApiResponse<T = unknown> {
+  result: 'success' | 'error';
+  message?: string;
+  data?: T;
+  saldo?: number;
+  role?: UserRole;
+  nama?: string;
+  trip_id?: number;
+  item_id?: number;
+  request_id?: number;
+  order_id?: number;
+  order_code?: string;
+  new_saldo?: number;
+  checkin_id?: number;
+  waktu_checkin?: string;
+  image_url?: string;
+}
 
-// INITIAL SEED DATA FOR DEMO & OFFLINE RESILIENCE
-const INITIAL_USERS: (User & { password?: string })[] = [
+// Error khusus jika server membalas gagal karena aturan bisnis (misal password salah / saldo kurang)
+class ServerValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServerValidationError';
+  }
+}
+
+type LocalUserAccount = User & { password?: string };
+
+// Data awal lokal (hanya dipakai jika ENABLE_OFFLINE_FALLBACK = true dan server tidak terjangkau)
+const INITIAL_USERS: LocalUserAccount[] = [
   {
     id: 1,
     nama: 'Kevin Jastiper',
     email: 'kevin@jastipgo.com',
-    role: 'Jastiper',
-    saldo: 1250000,
+    role: USER_ROLES.JASTIPER,
+    saldo: DEFAULT_BALANCE.jastiper,
     password: '123456',
   },
   {
     id: 2,
     nama: 'Rani Wijaya',
     email: 'rani@email.com',
-    role: 'Penitip',
-    saldo: 350000,
+    role: USER_ROLES.PENITIP,
+    saldo: DEFAULT_BALANCE.penitip,
     password: '123456',
   },
 ];
@@ -57,7 +95,7 @@ const INITIAL_TRIPS: Trip[] = [
     lokasi_tujuan: 'Tokyo, Jepang',
     tgl_berangkat: '2026-04-12',
     tgl_kembali: '2026-04-20',
-    status: 'Live',
+    status: TRIP_STATUS.LIVE,
   },
   {
     id: 2,
@@ -66,7 +104,7 @@ const INITIAL_TRIPS: Trip[] = [
     lokasi_tujuan: 'Seoul, Korea Selatan',
     tgl_berangkat: '2026-05-01',
     tgl_kembali: '2026-05-08',
-    status: 'Aktif',
+    status: TRIP_STATUS.AKTIF,
   },
 ];
 
@@ -77,13 +115,14 @@ const INITIAL_ITEMS: Item[] = [
     nama_barang: 'Tokyo Banana',
     harga: 85000,
     stok: 12,
-    deskripsi: 'Kue pisang lembut isi custard khas Tokyo, dibeli langsung di toko resmi stasiun Tokyo & bandara Haneda.',
-    foto_url: 'https://images.unsplash.com/photo-1541781774459-bb2af2f05b55?auto=format&fit=crop&w=400&q=80',
+    deskripsi: 'Kue pisang lembut isi custard khas Tokyo.',
+    foto_url: PLACEHOLDER_IMAGE_URLS.item,
     nama_trip: 'Tokyo Spring Trip',
     lokasi_tujuan: 'Tokyo, Jepang',
-    trip_status: 'Live',
+    trip_status: TRIP_STATUS.LIVE,
+    jastiper_id: 1,
     jastiper_nama: 'Kevin Jastiper',
-    category_list: ['Kuliner', 'Oleh-oleh'],
+    category_list: [APP_CATEGORIES[0], APP_CATEGORIES[1]],
   },
   {
     id: 2,
@@ -91,13 +130,14 @@ const INITIAL_ITEMS: Item[] = [
     nama_barang: 'Hada Labo Lotion',
     harga: 120000,
     stok: 6,
-    deskripsi: 'Hydrating lotion dengan hyaluronic acid premium untuk menjaga kelembapan kulit secara intensif.',
+    deskripsi: 'Hydrating lotion dengan hyaluronic acid premium.',
     foto_url: 'https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=400&q=80',
     nama_trip: 'Seoul Beauty Run',
     lokasi_tujuan: 'Seoul, Korea Selatan',
-    trip_status: 'Aktif',
+    trip_status: TRIP_STATUS.AKTIF,
+    jastiper_id: 1,
     jastiper_nama: 'Kevin Jastiper',
-    category_list: ['Kosmetik'],
+    category_list: [APP_CATEGORIES[2]],
   },
   {
     id: 3,
@@ -105,27 +145,14 @@ const INITIAL_ITEMS: Item[] = [
     nama_barang: 'Matcha KitKat',
     harga: 45000,
     stok: 15,
-    deskripsi: 'Kitkat otentik dengan matcha khas Uji Kyoto, rasa manis dan pahit yang pas.',
+    deskripsi: 'Kitkat rasa teh hijau Uji Kyoto.',
     foto_url: 'https://images.unsplash.com/photo-1582293041079-7814c2f12063?auto=format&fit=crop&w=400&q=80',
     nama_trip: 'Tokyo Spring Trip',
     lokasi_tujuan: 'Tokyo, Jepang',
-    trip_status: 'Live',
+    trip_status: TRIP_STATUS.LIVE,
+    jastiper_id: 1,
     jastiper_nama: 'Kevin Jastiper',
-    category_list: ['Kuliner', 'Oleh-oleh'],
-  },
-  {
-    id: 4,
-    trip_id: 2,
-    nama_barang: 'Mini Totebag',
-    harga: 150000,
-    stok: 4,
-    deskripsi: 'Totebag aesthetic kanvas tebal khas butik indie di jalanan Hongdae.',
-    foto_url: 'https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=400&q=80',
-    nama_trip: 'Seoul Beauty Run',
-    lokasi_tujuan: 'Seoul, Korea Selatan',
-    trip_status: 'Aktif',
-    jastiper_nama: 'Kevin Jastiper',
-    category_list: ['Fashion'],
+    category_list: [APP_CATEGORIES[0], APP_CATEGORIES[1]],
   },
 ];
 
@@ -136,9 +163,9 @@ const INITIAL_REQUESTS: CustomRequest[] = [
     trip_id: 1,
     nama_barang: 'Sushi Roll Mini',
     perkiraan_harga: 90000,
-    catatan: 'Varian salmon matang',
-    foto_referensi: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=400&q=80',
-    status: 'Menunggu',
+    catatan: 'Varian salmon',
+    foto_referensi: PLACEHOLDER_IMAGE_URLS.request,
+    status: REQUEST_STATUS.MENUNGGU,
     stok_disetujui: 0,
     pemohon_nama: 'Rani Wijaya',
     nama_trip: 'Tokyo Spring Trip',
@@ -149,9 +176,9 @@ const INITIAL_REQUESTS: CustomRequest[] = [
     trip_id: 1,
     nama_barang: 'Pocky Matcha',
     perkiraan_harga: 35000,
-    catatan: 'Isi 2 pack ukuran besar',
+    catatan: 'Isi 2 pack',
     foto_referensi: 'https://images.unsplash.com/photo-1621236378699-8597fee6a1ce?auto=format&fit=crop&w=400&q=80',
-    status: 'Menunggu',
+    status: REQUEST_STATUS.MENUNGGU,
     stok_disetujui: 0,
     pemohon_nama: 'Dimas Pratama',
     nama_trip: 'Tokyo Spring Trip',
@@ -160,25 +187,25 @@ const INITIAL_REQUESTS: CustomRequest[] = [
 
 const INITIAL_CHECKINS: TripCheckin[] = [
   {
-    id: 1,
-    trip_id: 1,
-    jastiper_id: 1,
-    nama_lokasi: 'Big C Supercenter Bangkok',
-    latitude: 13.7466,
-    longitude: 100.5403,
-    foto_selfie_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-    waktu_checkin: '14:20',
-    nama_trip: 'Bangkok Snack & Beauty Hunt',
-    jastiper_nama: 'Kevin Jastiper',
-    is_new: true,
-  },
-  {
     id: 2,
     trip_id: 1,
     jastiper_id: 1,
     nama_lokasi: 'Don Quijote Shibuya',
     latitude: 35.6595,
     longitude: 139.7005,
+    foto_selfie_url: PLACEHOLDER_IMAGE_URLS.selfie,
+    waktu_checkin: '14:20',
+    nama_trip: 'Tokyo Spring Trip',
+    jastiper_nama: 'Kevin Jastiper',
+    is_new: true,
+  },
+  {
+    id: 1,
+    trip_id: 1,
+    jastiper_id: 1,
+    nama_lokasi: 'Tokyo Banana Store Haneda',
+    latitude: 35.5494,
+    longitude: 139.7798,
     foto_selfie_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
     waktu_checkin: '11:05',
     nama_trip: 'Tokyo Spring Trip',
@@ -194,9 +221,9 @@ const INITIAL_ORDERS: Order[] = [
     penitip_id: 2,
     jastiper_id: 1,
     total_harga: 290000,
-    status: 'Tiba',
+    status: ORDER_STATUS.TIBA,
     is_saldo_released: 0,
-    created_at: '2026-04-13 10:00:00',
+    created_at: '2026-11-26 09:52:01',
     penitip_nama: 'Rani Wijaya',
     jastiper_nama: 'Kevin Jastiper',
     nama_trip: 'Tokyo Spring Trip',
@@ -205,140 +232,154 @@ const INITIAL_ORDERS: Order[] = [
       { id: 2, order_id: 1, item_id: 2, nama_barang: 'Hada Labo Lotion', harga: 120000, qty: 1, subtotal: 120000 },
     ],
   },
-  {
-    id: 2,
-    order_code: 'JTG-0139',
-    penitip_id: 2,
-    jastiper_id: 1,
-    total_harga: 150000,
-    status: 'Dibeli',
-    is_saldo_released: 0,
-    created_at: '2026-04-12 15:30:00',
-    penitip_nama: 'Rani Wijaya',
-    jastiper_nama: 'Kevin Jastiper',
-    nama_trip: 'Tokyo Spring Trip',
-    details: [
-      { id: 3, order_id: 2, item_id: 4, nama_barang: 'Mini Totebag', harga: 150000, qty: 1, subtotal: 150000 },
-    ],
-  },
-  {
-    id: 3,
-    order_code: 'JTG-0128',
-    penitip_id: 2,
-    jastiper_id: 1,
-    total_harga: 210000,
-    status: 'Selesai',
-    is_saldo_released: 1,
-    created_at: '2026-04-10 14:00:00',
-    penitip_nama: 'Rani Wijaya',
-    jastiper_nama: 'Kevin Jastiper',
-    nama_trip: 'Tokyo Spring Trip',
-    rating: 5,
-    review_comment: 'Titipan dibelikan lengkap dan packing sangat rapi pakai bubble wrap tebal! Jastiper sangat ramah dan amanah ⭐⭐⭐⭐⭐',
-    details: [
-      { id: 4, order_id: 3, item_id: 1, nama_barang: 'Pocky Matcha', harga: 35000, qty: 6, subtotal: 210000 },
-    ],
-  },
 ];
 
 const INITIAL_TRANSACTIONS: WalletTransaction[] = [
   {
     id: 1,
-    user_id: 1, // Kevin Jastiper
-    type: 'in',
-    title: 'Pencairan Jastip (Tokyo Banana)',
-    description: 'Pesanan JTG-0142 diselesaikan oleh Rani Wijaya',
-    amount: 290000,
-    created_at: '2026-04-14 11:20',
+    user_id: 1,
+    type: WALLET_TRANSACTION_TYPE.IN,
+    title: 'Saldo Awal Jastiper',
+    description: 'Saldo awal akun JasTipGo',
+    amount: 1250000,
+    created_at: '2026-04-10 09:15:00',
   },
   {
     id: 2,
-    user_id: 1, // Kevin Jastiper
-    type: 'in',
-    title: 'Top Up Modal Jastiper',
-    description: 'Pengisian saldo modal belanja via Virtual Account',
-    amount: 1000000,
-    created_at: '2026-04-10 09:15',
-  },
-  {
-    id: 3,
-    user_id: 1, // Kevin Jastiper
-    type: 'out',
-    title: 'Pembelian Belanjaan Toko',
-    description: 'Pembelian barang kebutuhan penitip',
-    amount: 40000,
-    created_at: '2026-04-11 14:00',
-  },
-  {
-    id: 4,
-    user_id: 2, // Rani Wijaya
-    type: 'in',
-    title: 'Top Up Saldo',
-    description: 'Pengisian saldo dompet via Bank BCA',
-    amount: 500000,
-    created_at: '2026-04-11 10:00',
-  },
-  {
-    id: 5,
-    user_id: 2, // Rani Wijaya
-    type: 'out',
-    title: 'Pembayaran Tokyo Banana x2',
-    description: 'Checkout pesanan JTG-0142 - Tokyo Spring Trip',
-    amount: 290000,
-    created_at: '2026-04-12 15:30',
-  },
-  {
-    id: 6,
-    user_id: 2, // Rani Wijaya
-    type: 'in',
-    title: 'Top Up Saldo Instan',
-    description: 'Top up saldo JasTipGo',
-    amount: 140000,
-    created_at: '2026-04-13 08:45',
+    user_id: 2,
+    type: WALLET_TRANSACTION_TYPE.IN,
+    title: 'Saldo Awal Penitip',
+    description: 'Saldo awal akun JasTipGo',
+    amount: 350000,
+    created_at: '2026-04-11 10:00:00',
   },
 ];
 
-class JastipApiService {
-  // Ensure storage is seeded once
-  private async ensureSeeded() {
+// --- HELPER HTTP SEDERHANA (GET & POST KE FILE PHP DI SERVER) ---
+async function fetchFromPhpServer<T>(
+  phpFileName: string,
+  method: 'GET' | 'POST',
+  params?: Record<string, string>
+): Promise<PhpApiResponse<T>> {
+  const abortController = new AbortController();
+  const timeoutId = setTimeout(() => abortController.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const cleanBaseUrl = API_BASE_URL.replace(/\/+$/, '');
+    let requestUrl = `${cleanBaseUrl}/${phpFileName}`;
+
+    const requestOptions: RequestInit = {
+      method,
+      signal: abortController.signal,
+    };
+
+    if (method === 'GET' && params && Object.keys(params).length > 0) {
+      requestUrl += `?${new URLSearchParams(params).toString()}`;
+    }
+
+    if (method === 'POST' && params) {
+      requestOptions.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+      requestOptions.body = new URLSearchParams(params).toString();
+    }
+
+    const response = await fetch(requestUrl, requestOptions);
+    const responseText = await response.text();
+
+    let jsonData: PhpApiResponse<T>;
     try {
-      const items = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-      if (!items) {
-        await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(INITIAL_ITEMS));
+      jsonData = JSON.parse(responseText) as PhpApiResponse<T>;
+    } catch {
+      throw new Error(`Respons dari ${phpFileName} bukan JSON valid (HTTP ${response.status}).`);
+    }
+
+    if (!response.ok) {
+      if (jsonData.result === 'error' && jsonData.message && response.status < 500) {
+        throw new ServerValidationError(jsonData.message);
       }
-      const trips = await AsyncStorage.getItem(STORAGE_KEYS.TRIPS);
-      if (!trips) {
-        await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(INITIAL_TRIPS));
+      throw new Error(jsonData.message || `Gagal mengakses ${phpFileName} (HTTP ${response.status}).`);
+    }
+
+    if (jsonData.result === 'error') {
+      throw new ServerValidationError(jsonData.message || 'Permintaan ditolak oleh server.');
+    }
+
+    return jsonData;
+  } catch (error: unknown) {
+    if (error instanceof ServerValidationError) {
+      throw error;
+    }
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('Koneksi ke server melebihi batas waktu (timeout).');
+    }
+    throw new Error(getErrorMessage(error, 'Tidak dapat terhubung ke server JasTipGo.'));
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function shouldUseOfflineFallback(error: unknown): boolean {
+  if (error instanceof ServerValidationError) {
+    return false;
+  }
+  return ENABLE_OFFLINE_FALLBACK;
+}
+
+class JastipApiService {
+  private async ensureLocalSeeded(): Promise<void> {
+    try {
+      const defaultDataPairs: [string, unknown][] = [
+        [STORAGE_KEYS.USERS, INITIAL_USERS],
+        [STORAGE_KEYS.TRIPS, INITIAL_TRIPS],
+        [STORAGE_KEYS.ITEMS, INITIAL_ITEMS],
+        [STORAGE_KEYS.REQUESTS, INITIAL_REQUESTS],
+        [STORAGE_KEYS.CHECKINS, INITIAL_CHECKINS],
+        [STORAGE_KEYS.ORDERS, INITIAL_ORDERS],
+        [STORAGE_KEYS.TRANSACTIONS, INITIAL_TRANSACTIONS],
+      ];
+
+      for (const [storageKey, defaultValue] of defaultDataPairs) {
+        const existingData = await AsyncStorage.getItem(storageKey);
+        if (!existingData) {
+          await AsyncStorage.setItem(storageKey, JSON.stringify(defaultValue));
+        }
       }
-      const requests = await AsyncStorage.getItem(STORAGE_KEYS.REQUESTS);
-      if (!requests) {
-        await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(INITIAL_REQUESTS));
-      }
-      const checkins = await AsyncStorage.getItem(STORAGE_KEYS.CHECKINS);
-      if (!checkins) {
-        await AsyncStorage.setItem(STORAGE_KEYS.CHECKINS, JSON.stringify(INITIAL_CHECKINS));
-      }
-      const orders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (!orders) {
-        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(INITIAL_ORDERS));
-      }
-      const users = await AsyncStorage.getItem(STORAGE_KEYS.USERS);
-      if (!users) {
-        await AsyncStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
-      }
-      const txs = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
-      if (!txs) {
-        await AsyncStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(INITIAL_TRANSACTIONS));
-      }
-    } catch (e) {
-      console.warn('Seeding storage error:', e);
+    } catch (error: unknown) {
+      console.warn('Gagal menyiapkan data awal lokal:', getErrorMessage(error, 'Storage error'));
     }
   }
 
-  // --- AUTH & SESSION ---
+  private async getLocalUsers(): Promise<LocalUserAccount[]> {
+    await this.ensureLocalSeeded();
+    const rawUsers = await AsyncStorage.getItem(STORAGE_KEYS.USERS);
+    return rawUsers ? (JSON.parse(rawUsers) as LocalUserAccount[]) : [...INITIAL_USERS];
+  }
+
+  private async recordWalletTransaction(
+    transactionPayload: Omit<WalletTransaction, 'id' | 'created_at'>
+  ): Promise<WalletTransaction> {
+    await this.ensureLocalSeeded();
+    const rawTransactions = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+    const allTransactions: WalletTransaction[] = rawTransactions
+      ? (JSON.parse(rawTransactions) as WalletTransaction[])
+      : [...INITIAL_TRANSACTIONS];
+
+    const newTransaction: WalletTransaction = {
+      ...transactionPayload,
+      id: Date.now(),
+      created_at: formatDateTimeToSql(new Date()),
+    };
+
+    allTransactions.unshift(newTransaction);
+    await AsyncStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(allTransactions));
+    return newTransaction;
+  }
+
+  // =========================================================================
+  // 1. AUTENTIKASI, SESI, PROFIL & PERAN
+  // =========================================================================
   async getSavedSession(): Promise<User | null> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.USER_SESSION);
-    return raw ? JSON.parse(raw) : null;
+    const rawSession = await AsyncStorage.getItem(STORAGE_KEYS.USER_SESSION);
+    return rawSession ? (JSON.parse(rawSession) as User) : null;
   }
 
   async saveSession(user: User): Promise<void> {
@@ -349,978 +390,1210 @@ class JastipApiService {
     await AsyncStorage.removeItem(STORAGE_KEYS.USER_SESSION);
   }
 
-  async login(email: string, pass: string): Promise<User> {
-    await this.ensureSeeded();
-    // Try remote server first
+  async login(email: string, password: string): Promise<User> {
     try {
-      const form = new URLSearchParams({ email, password: pass, action: 'login' });
-      const resp = await fetch(`${API_BASE_URL}/api.php`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form.toString(),
+      const serverResponse = await fetchFromPhpServer<User>('login.php', 'POST', {
+        email,
+        password,
       });
-      const data = await resp.json();
-      if (data.result === 'success') {
-        const user: User = data.data;
-        await this.saveSession(user);
-        return user;
-      } else if (data.result === 'error' && data.message) {
-        throw new Error(data.message);
+
+      if (!serverResponse.data) {
+        throw new ServerValidationError('Data akun tidak ditemukan dari server.');
       }
-    } catch (remoteErr: any) {
-      if (remoteErr.message && !remoteErr.message.includes('fetch') && !remoteErr.message.includes('JSON')) {
-        throw remoteErr;
+
+      const loggedUser: User = {
+        ...serverResponse.data,
+        id: Number(serverResponse.data.id),
+        saldo: Number(serverResponse.data.saldo),
+      };
+      await this.saveSession(loggedUser);
+      return loggedUser;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
       }
-      // Fallback to local accounts
-    }
 
-    // Local authentication fallback
-    const rawUsers = await AsyncStorage.getItem(STORAGE_KEYS.USERS);
-    let usersList: (User & { password?: string })[] = rawUsers ? JSON.parse(rawUsers) : [];
-
-    // Pastikan akun default Kevin & Rani selalu ada
-    for (const initU of INITIAL_USERS) {
-      if (!usersList.some((u) => u.email.toLowerCase() === initU.email.toLowerCase())) {
-        usersList.push(initU);
+      const localUsers = await this.getLocalUsers();
+      const matchedAccount = localUsers.find(
+        (account) => account.email.trim().toLowerCase() === email.trim().toLowerCase()
+      );
+      if (!matchedAccount) {
+        throw new Error(`Akun dengan email "${email}" belum terdaftar.`);
       }
-    }
+      if (password !== (matchedAccount.password ?? '')) {
+        throw new Error('Kata sandi yang Anda masukkan salah. Silakan coba lagi.');
+      }
 
-    const matchedUser = usersList.find((u) => u.email.trim().toLowerCase() === email.trim().toLowerCase());
-    if (!matchedUser) {
-      throw new Error(`Akun dengan email "${email}" belum terdaftar. Silakan periksa kembali atau pilih menu Daftar.`);
+      const sessionUser: User = {
+        id: matchedAccount.id,
+        nama: matchedAccount.nama,
+        email: matchedAccount.email,
+        role: matchedAccount.role,
+        saldo: matchedAccount.saldo,
+      };
+      await this.saveSession(sessionUser);
+      return sessionUser;
     }
-
-    // Verifikasi kata sandi
-    const expectedPassword = matchedUser.password || '123456';
-    if (pass !== expectedPassword) {
-      throw new Error('Kata sandi yang Anda masukkan salah. Silakan coba lagi.');
-    }
-
-    const sessionUser: User = {
-      id: matchedUser.id,
-      nama: matchedUser.nama,
-      email: matchedUser.email,
-      role: matchedUser.role,
-      saldo: matchedUser.saldo,
-    };
-    await this.saveSession(sessionUser);
-    return sessionUser;
   }
 
-  async register(nama: string, email: string, pass: string, role: UserRole): Promise<User> {
-    await this.ensureSeeded();
+  async register(fullName: string, email: string, password: string, role: UserRole): Promise<User> {
     try {
-      const form = new URLSearchParams({ nama, email, password: pass, role, action: 'register' });
-      const resp = await fetch(`${API_BASE_URL}/api.php`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form.toString(),
+      const serverResponse = await fetchFromPhpServer<User>('register.php', 'POST', {
+        nama: fullName,
+        email,
+        password,
+        role,
       });
-      const data = await resp.json();
-      if (data.result === 'success') {
-        const user: User = data.data;
-        await this.saveSession(user);
-        return user;
-      } else if (data.result === 'error' && data.message) {
-        throw new Error(data.message);
+
+      if (!serverResponse.data) {
+        throw new ServerValidationError('Gagal memproses pendaftaran dari server.');
       }
-    } catch (remoteErr: any) {
-      if (remoteErr.message && !remoteErr.message.includes('fetch') && !remoteErr.message.includes('JSON')) {
-        throw remoteErr;
+
+      const registeredUser: User = {
+        ...serverResponse.data,
+        id: Number(serverResponse.data.id),
+        saldo: Number(serverResponse.data.saldo),
+      };
+      await this.saveSession(registeredUser);
+      return registeredUser;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
       }
-      // Fallback
+
+      const localUsers = await this.getLocalUsers();
+      const isEmailTaken = localUsers.some(
+        (account) => account.email.trim().toLowerCase() === email.trim().toLowerCase()
+      );
+      if (isEmailTaken) {
+        throw new Error(`Email "${email}" sudah terdaftar. Silakan pilih tab Masuk.`);
+      }
+
+      const initialBalance =
+        role === USER_ROLES.JASTIPER ? DEFAULT_BALANCE.jastiper : DEFAULT_BALANCE.penitip;
+      const newAccount: LocalUserAccount = {
+        id: Math.floor(Math.random() * 9000) + 100,
+        nama: fullName,
+        email,
+        role,
+        saldo: initialBalance,
+        password,
+      };
+      localUsers.push(newAccount);
+      await AsyncStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(localUsers));
+
+      const sessionUser: User = {
+        id: newAccount.id,
+        nama: newAccount.nama,
+        email: newAccount.email,
+        role: newAccount.role,
+        saldo: newAccount.saldo,
+      };
+      await this.saveSession(sessionUser);
+      return sessionUser;
     }
-
-    const rawUsers = await AsyncStorage.getItem(STORAGE_KEYS.USERS);
-    let usersList: (User & { password?: string })[] = rawUsers ? JSON.parse(rawUsers) : [...INITIAL_USERS];
-
-    if (usersList.some((u) => u.email.trim().toLowerCase() === email.trim().toLowerCase())) {
-      throw new Error(`Email "${email}" sudah terdaftar. Silakan pilih tab Masuk.`);
-    }
-
-    const newUser: User & { password?: string } = {
-      id: Math.floor(Math.random() * 9000) + 100,
-      nama,
-      email,
-      role,
-      saldo: role === 'Jastiper' ? 1250000 : 350000,
-      password: pass,
-    };
-    usersList.push(newUser);
-    await AsyncStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(usersList));
-
-    const sessionUser: User = {
-      id: newUser.id,
-      nama: newUser.nama,
-      email: newUser.email,
-      role: newUser.role,
-      saldo: newUser.saldo,
-    };
-    await this.saveSession(sessionUser);
-    return sessionUser;
   }
 
   async switchRole(user: User, newRole: UserRole): Promise<User> {
     const updatedUser: User = { ...user, role: newRole };
-    await this.saveSession(updatedUser);
     try {
-      const form = new URLSearchParams({ user_id: String(user.id), role: newRole, action: 'switch_role' });
-      await fetch(`${API_BASE_URL}/api.php`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form.toString(),
+      await fetchFromPhpServer('switchrole.php', 'POST', {
+        user_id: String(user.id),
+        role: newRole,
       });
-    } catch {
-      // Ignore network error
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
     }
+    await this.saveSession(updatedUser);
     return updatedUser;
   }
 
-  // --- CATALOG & MULTI-FILTER ---
-  async getCatalog(search: string = '', category: string = 'Semua'): Promise<Item[]> {
-    await this.ensureSeeded();
+  async updateProfile(user: User, updatedName: string): Promise<User> {
+    const cleanName = updatedName.trim();
+    if (!cleanName) {
+      throw new Error('Nama lengkap tidak boleh kosong.');
+    }
+
+    const updatedUser: User = { ...user, nama: cleanName };
     try {
-      const url = `${API_BASE_URL}/api.php?action=get_catalog&search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}`;
-      const resp = await fetch(url);
-      const data = await resp.json();
-      if (data.result === 'success' && Array.isArray(data.data)) {
-        return data.data;
-      }
-    } catch {
-      // Fallback
-    }
-
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-    let items: Item[] = raw ? JSON.parse(raw) : INITIAL_ITEMS;
-
-    // Bersihkan seluruh duplikasi berdasarkan nama barang (pertahankan yang terbaru)
-    const uniqueMap = new Map<string, Item>();
-    const sortedItems = [...items].sort((a, b) => (b.id || 0) - (a.id || 0));
-    for (const it of sortedItems) {
-      const key = it.nama_barang.trim().toLowerCase();
-      if (!uniqueMap.has(key)) {
-        uniqueMap.set(key, it);
+      await fetchFromPhpServer('updateprofile.php', 'POST', {
+        user_id: String(user.id),
+        nama: cleanName,
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
       }
     }
-    items = Array.from(uniqueMap.values());
-    await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
+    await this.saveSession(updatedUser);
+    return updatedUser;
+  }
 
-    // Filter by active/live trips
-    items = items.filter((it) => it.stok > 0);
+  // =========================================================================
+  // 2. KATALOG BARANG & DETAIL PRODUK (cataloglist.php)
+  // =========================================================================
+  async getCatalog(searchKeyword: string = '', categoryFilter: string = ALL_FILTER_OPTION): Promise<Item[]> {
+    try {
+      const serverResponse = await fetchFromPhpServer<Item[]>('cataloglist.php', 'GET', {
+        search: searchKeyword,
+        category: categoryFilter,
+      });
+      return Array.isArray(serverResponse.data) ? serverResponse.data : [];
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
 
-    if (category && category !== 'Semua') {
-      items = items.filter((it) => it.category_list?.includes(category));
+      await this.ensureLocalSeeded();
+      const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
+      let items: Item[] = rawItems ? (JSON.parse(rawItems) as Item[]) : [...INITIAL_ITEMS];
+
+      items = items.filter((catalogItem) => catalogItem.stok > 0);
+
+      if (categoryFilter && categoryFilter !== ALL_FILTER_OPTION) {
+        items = items.filter((catalogItem) => catalogItem.category_list?.includes(categoryFilter));
+      }
+
+      if (searchKeyword.trim()) {
+        const lowerQuery = searchKeyword.trim().toLowerCase();
+        items = items.filter(
+          (catalogItem) =>
+            catalogItem.nama_barang.toLowerCase().includes(lowerQuery) ||
+            (catalogItem.nama_trip && catalogItem.nama_trip.toLowerCase().includes(lowerQuery)) ||
+            (catalogItem.lokasi_tujuan && catalogItem.lokasi_tujuan.toLowerCase().includes(lowerQuery)) ||
+            catalogItem.category_list?.some((categoryName) =>
+              categoryName.toLowerCase().includes(lowerQuery)
+            )
+        );
+      }
+
+      return items;
     }
+  }
 
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      items = items.filter(
-        (it) =>
-          it.nama_barang.toLowerCase().includes(q) ||
-          (it.nama_trip && it.nama_trip.toLowerCase().includes(q)) ||
-          (it.lokasi_tujuan && it.lokasi_tujuan.toLowerCase().includes(q)) ||
-          it.category_list?.some((c) => c.toLowerCase().includes(q))
-      );
+  async getItemDetail(itemId: number): Promise<Item | null> {
+    try {
+      const serverResponse = await fetchFromPhpServer<Item>('cataloglist.php', 'GET', {
+        item_id: String(itemId),
+      });
+      return serverResponse.data ?? null;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const catalogList = await this.getCatalog();
+      return catalogList.find((catalogItem) => catalogItem.id === itemId) ?? null;
     }
-
-    return items;
   }
 
-  async getItemDetail(id: number): Promise<Item | null> {
-    const catalog = await this.getCatalog();
-    return catalog.find((i) => i.id === id) || null;
+  // =========================================================================
+  // 3. OPEN TRIP & KELOLA BARANG (triplist.php, newtrip.php, edittrip.php, newitem.php, deleteitem.php)
+  // =========================================================================
+  async getTrips(userId?: number): Promise<Trip[]> {
+    try {
+      const queryParams: Record<string, string> = {};
+      if (userId) {
+        queryParams.user_id = String(userId);
+      }
+      const serverResponse = await fetchFromPhpServer<Trip[]>('triplist.php', 'GET', queryParams);
+      return Array.isArray(serverResponse.data) ? serverResponse.data : [];
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      await this.ensureLocalSeeded();
+      const rawTrips = await AsyncStorage.getItem(STORAGE_KEYS.TRIPS);
+      const trips: Trip[] = rawTrips ? (JSON.parse(rawTrips) as Trip[]) : [...INITIAL_TRIPS];
+      if (userId) {
+        const ownedTrips = trips.filter((trip) => trip.user_id === userId);
+        return ownedTrips.length > 0 ? ownedTrips : trips;
+      }
+      return trips;
+    }
   }
 
-  // --- TRIPS ---
-  async getTrips(): Promise<Trip[]> {
-    await this.ensureSeeded();
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.TRIPS);
-    return raw ? JSON.parse(raw) : INITIAL_TRIPS;
+  async getTripDetail(tripId: number): Promise<Trip | null> {
+    try {
+      const serverResponse = await fetchFromPhpServer<Trip>('triplist.php', 'GET', {
+        trip_id: String(tripId),
+      });
+      return serverResponse.data ?? null;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const trips = await this.getTrips();
+      const targetTrip = trips.find((trip) => trip.id === tripId);
+      if (!targetTrip) {
+        return null;
+      }
+      const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
+      const allItems: Item[] = rawItems ? (JSON.parse(rawItems) as Item[]) : [];
+      return {
+        ...targetTrip,
+        items: allItems.filter((catalogItem) => catalogItem.trip_id === tripId),
+      };
+    }
   }
 
-  async createTrip(trip: Omit<Trip, 'status'> & { id?: number }): Promise<Trip> {
-    await this.ensureSeeded();
-    const trips = await this.getTrips();
-    const newTrip: Trip = {
-      ...trip,
-      id: trip.id || Date.now(),
-      status: 'Aktif',
-      items: [],
-    };
-    trips.unshift(newTrip);
-    await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(trips));
-    return newTrip;
+  async createTrip(tripData: Omit<Trip, 'status' | 'id'> & { id?: number }): Promise<Trip> {
+    try {
+      const serverResponse = await fetchFromPhpServer<Trip>('newtrip.php', 'POST', {
+        user_id: String(tripData.user_id),
+        nama_trip: tripData.nama_trip,
+        lokasi_tujuan: tripData.lokasi_tujuan,
+        tgl_berangkat: tripData.tgl_berangkat,
+        tgl_kembali: tripData.tgl_kembali,
+      });
+
+      if (serverResponse.data) {
+        return serverResponse.data;
+      }
+
+      return {
+        ...tripData,
+        id: serverResponse.trip_id ?? Date.now(),
+        status: TRIP_STATUS.AKTIF,
+        items: [],
+      };
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      await this.ensureLocalSeeded();
+      const trips = await this.getTrips();
+      const createdTrip: Trip = {
+        ...tripData,
+        id: tripData.id ?? Date.now(),
+        status: TRIP_STATUS.AKTIF,
+        items: [],
+      };
+      trips.unshift(createdTrip);
+      await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(trips));
+      return createdTrip;
+    }
   }
 
   async updateTrip(trip: Trip): Promise<void> {
-    const trips = await this.getTrips();
-    const idx = trips.findIndex((t) => t.id === trip.id);
-    if (idx !== -1) {
-      trips[idx] = trip;
-      await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(trips));
+    try {
+      await fetchFromPhpServer('edittrip.php', 'POST', {
+        trip_id: String(trip.id),
+        nama_trip: trip.nama_trip,
+        lokasi_tujuan: trip.lokasi_tujuan,
+        tgl_berangkat: trip.tgl_berangkat,
+        tgl_kembali: trip.tgl_kembali,
+        status: trip.status,
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const trips = await this.getTrips();
+      const tripIndex = trips.findIndex((existingTrip) => existingTrip.id === trip.id);
+      if (tripIndex !== -1) {
+        trips[tripIndex] = trip;
+        await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(trips));
+      }
     }
   }
 
-  // --- SAVE / EDIT ITEM ---
-  async saveItem(item: Omit<Item, 'id'> & { id?: number }): Promise<Item> {
-    await this.ensureSeeded();
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-    const items: Item[] = raw ? JSON.parse(raw) : INITIAL_ITEMS;
+  async saveItem(itemData: SaveItemPayload): Promise<Item> {
+    const categoryList =
+      itemData.category_list && itemData.category_list.length > 0
+        ? itemData.category_list
+        : [APP_CATEGORIES[0]];
 
-    if (item.id) {
-      const idx = items.findIndex((i) => i.id === item.id);
-      if (idx !== -1) {
-        items[idx] = { ...items[idx], ...item, id: item.id };
-        await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-        return items[idx];
+    try {
+      let resolvedTripId = itemData.trip_id;
+      if (!resolvedTripId && !itemData.id) {
+        const trips = await this.getTrips(itemData.jastiper_id);
+        const activeTrip =
+          trips.find((trip) => trip.status === TRIP_STATUS.LIVE || trip.status === TRIP_STATUS.AKTIF) ??
+          trips[0];
+        if (!activeTrip) {
+          throw new ServerValidationError('Belum ada trip aktif. Silakan buka trip terlebih dahulu.');
+        }
+        resolvedTripId = activeTrip.id;
       }
-    }
 
-    // Jika barang dengan nama yang sama sudah ada pada trip yang sama, update saja
-    const existingIdx = items.findIndex(
-      (i) =>
-        i.nama_barang.trim().toLowerCase() === item.nama_barang.trim().toLowerCase() &&
-        (i.trip_id || 1) === (item.trip_id || 1)
-    );
-    if (existingIdx !== -1) {
-      items[existingIdx] = { ...items[existingIdx], ...item, id: items[existingIdx].id };
+      const serverResponse = await fetchFromPhpServer('newitem.php', 'POST', {
+        item_id: String(itemData.id ?? 0),
+        trip_id: String(resolvedTripId ?? 0),
+        nama_barang: itemData.nama_barang,
+        harga: String(itemData.harga),
+        stok: String(itemData.stok),
+        deskripsi: itemData.deskripsi,
+        foto_url: itemData.foto_url,
+        categories: JSON.stringify(categoryList),
+      });
+
+      return {
+        id: serverResponse.item_id ?? itemData.id ?? Date.now(),
+        trip_id: resolvedTripId ?? 0,
+        nama_barang: itemData.nama_barang,
+        harga: itemData.harga,
+        stok: itemData.stok,
+        deskripsi: itemData.deskripsi,
+        foto_url: itemData.foto_url,
+        nama_trip: itemData.nama_trip,
+        jastiper_id: itemData.jastiper_id,
+        jastiper_nama: itemData.jastiper_nama,
+        category_list: categoryList,
+      };
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      await this.ensureLocalSeeded();
+      const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
+      const items: Item[] = rawItems ? (JSON.parse(rawItems) as Item[]) : [...INITIAL_ITEMS];
+
+      if (itemData.id) {
+        const existingIndex = items.findIndex((catalogItem) => catalogItem.id === itemData.id);
+        if (existingIndex !== -1) {
+          items[existingIndex] = {
+            ...items[existingIndex],
+            ...itemData,
+            id: itemData.id,
+            trip_id: itemData.trip_id ?? items[existingIndex].trip_id,
+            category_list: categoryList,
+          };
+          await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
+          return items[existingIndex];
+        }
+      }
+
+      const trips = await this.getTrips();
+      const matchedTrip =
+        trips.find((trip) => itemData.trip_id && trip.id === itemData.trip_id) ?? trips[0];
+      if (!matchedTrip && !itemData.trip_id) {
+        throw new Error('Belum ada trip aktif. Silakan buka trip terlebih dahulu.');
+      }
+
+      const session = await this.getSavedSession();
+      const createdItem: Item = {
+        id: Date.now(),
+        trip_id: itemData.trip_id ?? matchedTrip.id,
+        nama_barang: itemData.nama_barang,
+        harga: itemData.harga,
+        stok: itemData.stok,
+        deskripsi: itemData.deskripsi,
+        foto_url: itemData.foto_url || PLACEHOLDER_IMAGE_URLS.item,
+        nama_trip: itemData.nama_trip ?? matchedTrip?.nama_trip,
+        lokasi_tujuan: matchedTrip?.lokasi_tujuan,
+        trip_status: matchedTrip?.status ?? TRIP_STATUS.AKTIF,
+        jastiper_id: itemData.jastiper_id ?? matchedTrip?.user_id ?? session?.id,
+        jastiper_nama: itemData.jastiper_nama ?? session?.nama,
+        category_list: categoryList,
+      };
+
+      items.unshift(createdItem);
       await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-      return items[existingIdx];
+      return createdItem;
     }
-
-    const trips = await this.getTrips();
-    let matchedTrip = trips.find(
-      (t) =>
-        (item.trip_id && String(t.id) === String(item.trip_id)) ||
-        (item.nama_trip && t.nama_trip.trim().toLowerCase() === item.nama_trip.trim().toLowerCase())
-    );
-    if (!matchedTrip) {
-      matchedTrip = trips[0] || INITIAL_TRIPS[0];
-    }
-
-    const newItem: Item = {
-      ...item,
-      id: Date.now(),
-      trip_id: item.trip_id || (matchedTrip ? matchedTrip.id : 1),
-      nama_trip: item.nama_trip || (matchedTrip ? matchedTrip.nama_trip : 'Trip Aktif'),
-      lokasi_tujuan: matchedTrip ? matchedTrip.lokasi_tujuan : 'Tujuan Trip',
-      trip_status: matchedTrip ? (matchedTrip.status || 'Live') : 'Live',
-      jastiper_nama: 'Kevin Jastiper',
-    };
-    items.unshift(newItem);
-    await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-    return newItem;
   }
 
   async deleteItem(itemId: number): Promise<void> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-    if (raw) {
-      let items: Item[] = JSON.parse(raw);
-      items = items.filter((i) => i.id !== itemId);
-      await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
+    try {
+      await fetchFromPhpServer('deleteitem.php', 'POST', {
+        item_id: String(itemId),
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
+      if (rawItems) {
+        const remainingItems = (JSON.parse(rawItems) as Item[]).filter(
+          (catalogItem) => catalogItem.id !== itemId
+        );
+        await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(remainingItems));
+      }
     }
   }
 
-  // --- REQUESTS ---
-  async getRequests(): Promise<CustomRequest[]> {
-    await this.ensureSeeded();
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.REQUESTS);
-    return raw ? JSON.parse(raw) : INITIAL_REQUESTS;
-  }
-
-  async createRequest(req: Omit<CustomRequest, 'id' | 'status' | 'stok_disetujui'>): Promise<CustomRequest> {
-    await this.ensureSeeded();
-    const requests = await this.getRequests();
-    const newId = Date.now();
-    const newReq: CustomRequest = {
-      ...req,
-      id: newId,
-      status: 'Menunggu',
-      stok_disetujui: 0,
-    };
-    requests.unshift(newReq);
-    await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
-
-    // Langsung buat Order di Pesanan Saya agar penitip bisa langsung memantau
-    const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-    const orders: Order[] = rawOrders ? JSON.parse(rawOrders) : [...INITIAL_ORDERS];
-    const newOrder: Order = {
-      id: newId,
-      order_code: `REQ-${String(newId).slice(-4)}`,
-      penitip_id: req.user_id,
-      penitip_nama: req.pemohon_nama || 'Penitip',
-      jastiper_id: 1,
-      jastiper_nama: 'Kevin Jastiper',
-      nama_trip: req.nama_trip || 'Bangkok Snack & Beauty Hunt',
-      total_harga: req.perkiraan_harga,
-      status: 'Dipesan',
-      is_saldo_released: 0,
-      created_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      details: [
-        {
-          id: 1,
-          order_id: newId,
-          item_id: 0,
-          nama_barang: `${req.nama_barang} (Request Titipan)`,
-          harga: req.perkiraan_harga,
-          qty: 1,
-          subtotal: req.perkiraan_harga,
-        },
-      ],
-    };
-    orders.unshift(newOrder);
-    await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-
-    return newReq;
-  }
-
-  async accRequest(requestId: number, stok: number, harga?: number): Promise<void> {
-    const requests = await this.getRequests();
-    const req = requests.find((r) => r.id === requestId);
-    if (req) {
-      req.status = 'ACC';
-      req.stok_disetujui = stok;
-      await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
-
-      // Otomatis majukan status pesanan terkait menjadi 'Dibeli' atau buat jika belum ada
-      const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (rawOrders) {
-        const orders: Order[] = JSON.parse(rawOrders);
-        const targetOrder = orders.find(
-          (o) =>
-            o.order_code === `REQ-${req.id}` ||
-            o.order_code === `REQ-${String(req.id).slice(-4)}` ||
-            (o.details &&
-              o.details.some(
-                (d) =>
-                  d.nama_barang.toLowerCase().includes(req.nama_barang.toLowerCase()) ||
-                  req.nama_barang.toLowerCase().includes(d.nama_barang.toLowerCase())
-              ))
-        );
-        if (targetOrder) {
-          targetOrder.status = 'Dibeli';
-        } else {
-          orders.unshift({
-            id: 800000 + req.id,
-            order_code: `REQ-${req.id}`,
-            penitip_id: req.user_id,
-            penitip_nama: req.pemohon_nama || 'Penitip',
-            jastiper_id: 1,
-            jastiper_nama: 'Kevin Jastiper',
-            nama_trip: req.nama_trip || 'Tokyo Spring Trip',
-            total_harga: req.perkiraan_harga,
-            status: 'Dibeli',
-            is_saldo_released: 0,
-            created_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
-            details: [
-              {
-                id: 1,
-                order_id: 800000 + req.id,
-                item_id: 0,
-                nama_barang: `${req.nama_barang} (Request Titipan)`,
-                harga: req.perkiraan_harga,
-                qty: 1,
-                subtotal: req.perkiraan_harga,
-              },
-            ],
-          });
-        }
-        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+  // =========================================================================
+  // 4. CUSTOM REQUEST TITIPAN (requestlist.php, newrequest.php, accrequest.php, rejectrequest.php)
+  // =========================================================================
+  async getRequests(jastiperId?: number): Promise<CustomRequest[]> {
+    try {
+      const queryParams: Record<string, string> = {};
+      if (jastiperId) {
+        queryParams.jastiper_id = String(jastiperId);
+      }
+      const serverResponse = await fetchFromPhpServer<CustomRequest[]>(
+        'requestlist.php',
+        'GET',
+        queryParams
+      );
+      return Array.isArray(serverResponse.data) ? serverResponse.data : [];
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
       }
 
-      // Otomatis masukkan ke katalog barang trip
+      await this.ensureLocalSeeded();
+      const rawRequests = await AsyncStorage.getItem(STORAGE_KEYS.REQUESTS);
+      return rawRequests ? (JSON.parse(rawRequests) as CustomRequest[]) : [...INITIAL_REQUESTS];
+    }
+  }
+
+  async createRequest(
+    requestData: Omit<CustomRequest, 'id' | 'status' | 'stok_disetujui'>
+  ): Promise<CustomRequest> {
+    try {
+      const serverResponse = await fetchFromPhpServer('newrequest.php', 'POST', {
+        user_id: String(requestData.user_id),
+        trip_id: String(requestData.trip_id),
+        nama_barang: requestData.nama_barang,
+        perkiraan_harga: String(requestData.perkiraan_harga),
+        catatan: requestData.catatan,
+        foto_referensi: requestData.foto_referensi,
+      });
+
+      return {
+        ...requestData,
+        id: serverResponse.request_id ?? Date.now(),
+        status: REQUEST_STATUS.MENUNGGU,
+        stok_disetujui: 0,
+      };
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      await this.ensureLocalSeeded();
+      const requests = await this.getRequests();
+      const createdRequest: CustomRequest = {
+        ...requestData,
+        id: Date.now(),
+        status: REQUEST_STATUS.MENUNGGU,
+        stok_disetujui: 0,
+      };
+      requests.unshift(createdRequest);
+      await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
+      return createdRequest;
+    }
+  }
+
+  async approveRequest(requestId: number, approvedStock: number, approvedPrice?: number): Promise<void> {
+    try {
+      await fetchFromPhpServer('accrequest.php', 'POST', {
+        request_id: String(requestId),
+        stok: String(approvedStock),
+        harga: String(approvedPrice ?? 0),
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const requests = await this.getRequests();
+      const targetRequest = requests.find((requestItem) => requestItem.id === requestId);
+      if (!targetRequest) {
+        throw new Error('Request tidak ditemukan.');
+      }
+
+      targetRequest.status = REQUEST_STATUS.ACC;
+      targetRequest.stok_disetujui = approvedStock;
+      await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
+
+      const session = await this.getSavedSession();
       await this.saveItem({
-        trip_id: req.trip_id || 1,
-        nama_barang: req.nama_barang,
-        harga: harga || req.perkiraan_harga,
-        stok: stok,
-        deskripsi: `Request titipan dari ${req.pemohon_nama ?? 'penitip'}: ${req.catatan}`,
-        foto_url: req.foto_referensi || 'https://images.unsplash.com/photo-1541781774459-bb2af2f05b55?auto=format&fit=crop&w=400&q=80',
-        category_list: ['Kuliner'],
+        trip_id: targetRequest.trip_id,
+        nama_trip: targetRequest.nama_trip,
+        nama_barang: targetRequest.nama_barang,
+        harga: approvedPrice || targetRequest.perkiraan_harga,
+        stok: approvedStock,
+        deskripsi: `Request titipan dari ${targetRequest.pemohon_nama ?? USER_ROLES.PENITIP}: ${targetRequest.catatan}`,
+        foto_url: targetRequest.foto_referensi || PLACEHOLDER_IMAGE_URLS.item,
+        category_list: [APP_CATEGORIES[0]],
+        jastiper_id: session?.id,
+        jastiper_nama: session?.nama,
       });
     }
   }
 
   async rejectRequest(requestId: number): Promise<void> {
-    const requests = await this.getRequests();
-    const req = requests.find((r) => r.id === requestId);
-    if (req) {
-      req.status = 'Ditolak';
-      await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
+    try {
+      await fetchFromPhpServer('rejectrequest.php', 'POST', {
+        request_id: String(requestId),
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
 
-      // Hapus dari daftar orders jika ditolak
-      const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (rawOrders) {
-        let orders: Order[] = JSON.parse(rawOrders);
-        orders = orders.filter(
-          (o) =>
-            o.id !== req.id &&
-            o.order_code !== `REQ-${String(req.id).slice(-4)}` &&
-            !(o.details && o.details.some((d) => d.nama_barang.toLowerCase().includes(req.nama_barang.toLowerCase())))
-        );
-        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+      const requests = await this.getRequests();
+      const targetRequest = requests.find((requestItem) => requestItem.id === requestId);
+      if (targetRequest) {
+        targetRequest.status = REQUEST_STATUS.DITOLAK;
+        await AsyncStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
       }
     }
   }
 
-  // --- CART ---
-  async getCart(): Promise<CartItem[]> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.CART);
-    return raw ? JSON.parse(raw) : [];
+  // =========================================================================
+  // 5. KERANJANG BELANJA (Disimpan lokal di AsyncStorage karena DB kampus tidak punya tabel cart)
+  // =========================================================================
+  async getCart(_userId?: number): Promise<CartItem[]> {
+    const rawCart = await AsyncStorage.getItem(STORAGE_KEYS.CART);
+    return rawCart ? (JSON.parse(rawCart) as CartItem[]) : [];
   }
 
-  async addToCart(item: Item, qty: number = 1): Promise<{ cart: CartItem[]; remainingStock: number }> {
+  async addToCart(
+    item: Item,
+    quantity: number = 1,
+    _userId?: number
+  ): Promise<{ cart: CartItem[]; remainingStock: number }> {
     const cart = await this.getCart();
-    const existing = cart.find((c) => c.item_id === item.id);
-    if (existing) {
-      existing.qty += qty;
+    const existingCartItem = cart.find((cartItem) => cartItem.item_id === item.id);
+
+    if (existingCartItem) {
+      existingCartItem.qty += quantity;
     } else {
       cart.push({
         id: Date.now(),
         item_id: item.id,
         nama_barang: item.nama_barang,
         harga: item.harga,
-        qty: qty,
+        qty: quantity,
         foto_url: item.foto_url,
         stok: item.stok,
         nama_trip: item.nama_trip,
         selected: true,
       });
     }
+
     await AsyncStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
-
-    // Langsung kurangi sisa stok barang di storage katalog
-    let remainingStock = item.stok - qty;
-    if (remainingStock < 0) remainingStock = 0;
-
-    const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-    if (rawItems) {
-      const items: Item[] = JSON.parse(rawItems);
-      const target = items.find((i) => i.id === item.id);
-      if (target) {
-        target.stok = remainingStock;
-        await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-      }
-    }
-
+    const remainingStock = Math.max(0, item.stok - quantity);
     return { cart, remainingStock };
   }
 
-  async updateCartQty(itemId: number, delta: number): Promise<CartItem[]> {
+  async updateCartQuantity(itemId: number, delta: number, _userId?: number): Promise<CartItem[]> {
     let cart = await this.getCart();
-    const item = cart.find((c) => c.item_id === itemId);
-    if (item) {
-      item.qty += delta;
+    const targetCartItem = cart.find((cartItem) => cartItem.item_id === itemId);
 
-      // Sinkronkan sisa stok barang di katalog
-      const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-      if (rawItems) {
-        const items: Item[] = JSON.parse(rawItems);
-        const catalogItem = items.find((i) => i.id === itemId);
-        if (catalogItem) {
-          // Jika kuantitas keranjang dikurangi (delta < 0), stok kembali bertambah
-          catalogItem.stok = Math.max(0, catalogItem.stok - delta);
-          await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-        }
+    if (targetCartItem) {
+      const nextQuantity = targetCartItem.qty + delta;
+      if (delta > 0 && targetCartItem.stok > 0 && nextQuantity > targetCartItem.stok) {
+        targetCartItem.qty = targetCartItem.stok;
+      } else {
+        targetCartItem.qty = nextQuantity;
       }
-
-      if (item.qty <= 0) {
-        cart = cart.filter((c) => c.item_id !== itemId);
+      if (targetCartItem.qty <= 0) {
+        cart = cart.filter((cartItem) => cartItem.item_id !== itemId);
       }
     }
+
     await AsyncStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
     return cart;
   }
 
-  async removeCartItem(itemId: number): Promise<CartItem[]> {
-    let cart = await this.getCart();
-    const item = cart.find((c) => c.item_id === itemId);
-    if (item) {
-      // Kembalikan seluruh kuantitas ke stok katalog
-      const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-      if (rawItems) {
-        const items: Item[] = JSON.parse(rawItems);
-        const catalogItem = items.find((i) => i.id === itemId);
-        if (catalogItem) {
-          catalogItem.stok += item.qty;
-          await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-        }
-      }
-      cart = cart.filter((c) => c.item_id !== itemId);
-      await AsyncStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
-    }
-    return cart;
+  async removeCartItem(itemId: number, _userId?: number): Promise<CartItem[]> {
+    const cart = await this.getCart();
+    const updatedCart = cart.filter((cartItem) => cartItem.item_id !== itemId);
+    await AsyncStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(updatedCart));
+    return updatedCart;
   }
 
-  async clearCart(): Promise<void> {
+  async clearCart(_userId?: number): Promise<void> {
     await AsyncStorage.removeItem(STORAGE_KEYS.CART);
   }
 
-  // --- SALDO & CHECKOUT ---
-  async getSaldo(userId: number): Promise<number> {
-    const session = await this.getSavedSession();
-    if (session && session.id === userId) {
-      return session.saldo;
+  private async removeCheckedOutItemsFromCart(checkedOutItemIds: number[]): Promise<void> {
+    const currentCart = await this.getCart();
+    const remainingCart = currentCart.filter(
+      (cartItem) => !checkedOutItemIds.includes(cartItem.item_id)
+    );
+    if (remainingCart.length === 0) {
+      await AsyncStorage.removeItem(STORAGE_KEYS.CART);
+    } else {
+      await AsyncStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(remainingCart));
     }
-    return 350000;
+  }
+
+  // =========================================================================
+  // 6. SALDO, TOP-UP & CHECKOUT (getsaldo.php, topup.php, checkout.php)
+  // =========================================================================
+  async getSaldo(userId: number): Promise<number> {
+    try {
+      const serverResponse = await fetchFromPhpServer('getsaldo.php', 'GET', {
+        user_id: String(userId),
+      });
+      const currentSaldo = Number(serverResponse.saldo ?? 0);
+      const session = await this.getSavedSession();
+      if (session && session.id === userId && session.saldo !== currentSaldo) {
+        await this.saveSession({ ...session, saldo: currentSaldo });
+      }
+      return currentSaldo;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const session = await this.getSavedSession();
+      if (session && session.id === userId) {
+        return session.saldo;
+      }
+      return 0;
+    }
   }
 
   async topupSaldo(userId: number, amount: number): Promise<number> {
-    const session = await this.getSavedSession();
-    if (session) {
-      session.saldo += amount;
-      await this.saveSession(session);
-      await this.addTransaction({
+    try {
+      const serverResponse = await fetchFromPhpServer('topup.php', 'POST', {
+        user_id: String(userId),
+        amount: String(amount),
+      });
+      const updatedSaldo = Number(serverResponse.saldo ?? 0);
+      const session = await this.getSavedSession();
+      if (session && session.id === userId) {
+        await this.saveSession({ ...session, saldo: updatedSaldo });
+      }
+      await this.recordWalletTransaction({
         user_id: userId,
-        type: 'in',
+        type: WALLET_TRANSACTION_TYPE.IN,
         title: 'Top Up Saldo',
         description: 'Pengisian saldo dompet JasTipGo',
         amount,
       });
-      return session.saldo;
+      return updatedSaldo;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const session = await this.getSavedSession();
+      if (!session) {
+        throw new Error('Sesi pengguna tidak ditemukan.');
+      }
+
+      const updatedSaldo = session.saldo + amount;
+      await this.saveSession({ ...session, saldo: updatedSaldo });
+      await this.recordWalletTransaction({
+        user_id: userId,
+        type: WALLET_TRANSACTION_TYPE.IN,
+        title: 'Top Up Saldo',
+        description: 'Pengisian saldo dompet JasTipGo',
+        amount,
+      });
+      return updatedSaldo;
     }
-    return amount;
   }
 
-  async checkoutWithSaldo(user: User, cartItems: CartItem[], total: number): Promise<Order> {
-    if (user.saldo < total) {
+  async checkoutWithSaldo(user: User, cartItems: CartItem[], totalAmount: number): Promise<Order> {
+    if (user.saldo < totalAmount) {
       throw new Error('Saldo tidak mencukupi untuk melakukan checkout.');
     }
 
-    // 1. Kurangi saldo penitip
-    user.saldo -= total;
-    await this.saveSession(user);
+    try {
+      const itemsPayload = cartItems.map((cartItem) => ({
+        item_id: cartItem.item_id,
+        nama_barang: cartItem.nama_barang,
+        qty: cartItem.qty,
+        price: cartItem.harga,
+      }));
 
-    // Cari nama trip dari item pertama
-    let tripName = 'Bangkok Snack & Beauty Hunt';
-    const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-    if (rawItems && cartItems.length > 0) {
-      const items: Item[] = JSON.parse(rawItems);
-      const matched = items.find((i) => i.id === cartItems[0].item_id);
-      if (matched?.nama_trip) {
-        tripName = matched.nama_trip;
+      const serverResponse = await fetchFromPhpServer<Order>('checkout.php', 'POST', {
+        user_id: String(user.id),
+        total_harga: String(totalAmount),
+        items: JSON.stringify(itemsPayload),
+      });
+
+      const updatedBalance =
+        typeof serverResponse.new_saldo === 'number'
+          ? serverResponse.new_saldo
+          : user.saldo - totalAmount;
+      await this.saveSession({ ...user, saldo: updatedBalance });
+      await this.removeCheckedOutItemsFromCart(cartItems.map((cartItem) => cartItem.item_id));
+
+      const orderCode = serverResponse.order_code ?? `JTG-${Date.now().toString().slice(-4)}`;
+      await this.recordWalletTransaction({
+        user_id: user.id,
+        type: WALLET_TRANSACTION_TYPE.OUT,
+        title: `Pembayaran ${cartItems.map((cartItem) => cartItem.nama_barang).join(', ')}`,
+        description: `Checkout pesanan ${orderCode}`,
+        amount: totalAmount,
+      });
+
+      if (serverResponse.data) {
+        return serverResponse.data;
       }
-    }
 
-    // 2. Buat order baru
-    const orderCode = `JTG-${Math.floor(1000 + Math.random() * 9000)}`;
-    const orders = await this.getOrders();
-    const newOrder: Order = {
-      id: Date.now(),
-      order_code: orderCode,
-      penitip_id: user.id,
-      jastiper_id: 1, // demo jastiper Kevin
-      total_harga: total,
-      status: 'Dipesan',
-      is_saldo_released: 0,
-      created_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      penitip_nama: user.nama,
-      jastiper_nama: 'Kevin Jastiper',
-      nama_trip: tripName,
-      details: cartItems.map((c, idx) => ({
-        id: idx + 1,
-        order_id: Date.now(),
-        item_id: c.item_id,
-        nama_barang: c.nama_barang,
-        harga: c.harga,
-        qty: c.qty,
-        subtotal: c.harga * c.qty,
-      })),
-    };
-
-    orders.unshift(newOrder);
-    await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-
-    // 3. Kurangi stok barang
-    if (rawItems) {
-      const items: Item[] = JSON.parse(rawItems);
-      for (const cartIt of cartItems) {
-        const item = items.find((i) => i.id === cartIt.item_id);
-        if (item) {
-          item.stok = Math.max(0, item.stok - cartIt.qty);
-        }
+      return {
+        id: serverResponse.order_id ?? Date.now(),
+        order_code: orderCode,
+        penitip_id: user.id,
+        jastiper_id: 0,
+        total_harga: totalAmount,
+        status: ORDER_STATUS.DIPESAN,
+        is_saldo_released: 0,
+        created_at: formatDateTimeToSql(new Date()),
+      };
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
       }
-      await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
+
+      const updatedUser: User = { ...user, saldo: user.saldo - totalAmount };
+      await this.saveSession(updatedUser);
+
+      const orderId = Date.now();
+      const orderCode = `JTG-${Math.floor(1000 + Math.random() * 9000)}`;
+      const existingOrders = await this.getOrders(user.id, user.role);
+
+      const createdOrder: Order = {
+        id: orderId,
+        order_code: orderCode,
+        penitip_id: user.id,
+        jastiper_id: 0,
+        total_harga: totalAmount,
+        status: ORDER_STATUS.DIPESAN,
+        is_saldo_released: 0,
+        created_at: formatDateTimeToSql(new Date()),
+        penitip_nama: user.nama,
+        nama_trip: cartItems[0]?.nama_trip ?? 'Open Trip',
+        details: cartItems.map((cartItem, detailIndex) => ({
+          id: detailIndex + 1,
+          order_id: orderId,
+          item_id: cartItem.item_id,
+          nama_barang: cartItem.nama_barang,
+          harga: cartItem.harga,
+          qty: cartItem.qty,
+          subtotal: cartItem.harga * cartItem.qty,
+        })),
+      };
+
+      existingOrders.unshift(createdOrder);
+      await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(existingOrders));
+      await this.removeCheckedOutItemsFromCart(cartItems.map((cartItem) => cartItem.item_id));
+
+      await this.recordWalletTransaction({
+        user_id: user.id,
+        type: WALLET_TRANSACTION_TYPE.OUT,
+        title: `Pembayaran ${cartItems.map((cartItem) => cartItem.nama_barang).join(', ')}`,
+        description: `Checkout pesanan ${orderCode}`,
+        amount: totalAmount,
+      });
+
+      return createdOrder;
     }
-
-    // 4. Bersihkan cart
-    await this.clearCart();
-
-    // 5. Catat riwayat pengeluaran saldo
-    await this.addTransaction({
-      user_id: user.id,
-      type: 'out',
-      title: `Pembayaran ${cartItems.map((c) => c.nama_barang).join(', ')}`,
-      description: `Checkout pesanan ${orderCode}`,
-      amount: total,
-    });
-
-    return newOrder;
   }
 
-  async getOrders(): Promise<Order[]> {
-    await this.ensureSeeded();
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-    let orders: Order[] = raw ? JSON.parse(raw) : [...INITIAL_ORDERS];
-
-    // Sinkronkan custom request dari penitip agar pasti muncul di Pesanan Saya
-    const rawRequests = await AsyncStorage.getItem(STORAGE_KEYS.REQUESTS);
-    if (rawRequests) {
-      const requests: CustomRequest[] = JSON.parse(rawRequests);
-      for (const req of requests) {
-        if (req.status === 'Ditolak') continue;
-        const exists = orders.some(
-          (o) =>
-            o.order_code === `REQ-${req.id}` ||
-            o.order_code === `REQ-${String(req.id).slice(-4)}` ||
-            (o.details &&
-              o.details.some(
-                (d) =>
-                  d.nama_barang.toLowerCase().includes(req.nama_barang.toLowerCase()) ||
-                  req.nama_barang.toLowerCase().includes(d.nama_barang.toLowerCase())
-              ))
-        );
-        if (!exists) {
-          const newOrderFromReq: Order = {
-            id: 800000 + req.id,
-            order_code: `REQ-${req.id}`,
-            penitip_id: req.user_id,
-            penitip_nama: req.pemohon_nama || 'Penitip',
-            jastiper_id: 1,
-            jastiper_nama: 'Kevin Jastiper',
-            nama_trip: req.nama_trip || 'Tokyo Spring Trip',
-            total_harga: req.perkiraan_harga,
-            status: req.status === 'ACC' ? 'Dibeli' : 'Dipesan',
-            is_saldo_released: 0,
-            created_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
-            details: [
-              {
-                id: 1,
-                order_id: 800000 + req.id,
-                item_id: 0,
-                nama_barang: `${req.nama_barang} (Request Titipan)`,
-                harga: req.perkiraan_harga,
-                qty: 1,
-                subtotal: req.perkiraan_harga,
-              },
-            ],
-          };
-          orders.unshift(newOrderFromReq);
-        }
-      }
-      await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+  // =========================================================================
+  // 7. PESANAN, KONFIRMASI TERIMA, BATAL/REFUND & UPDATE STATUS
+  //    (orderlist.php, confirmorder.php, cancelorder.php, updateitemstatus.php)
+  // =========================================================================
+  private async mergeLocalReviewsIntoOrders(orders: Order[]): Promise<Order[]> {
+    const rawReviews = await AsyncStorage.getItem(STORAGE_KEYS.REVIEWS);
+    if (!rawReviews) {
+      return orders;
     }
-
-    // Pastikan setiap order memiliki nama_trip default
-    for (const o of orders) {
-      if (!o.nama_trip) {
-        if (
-          o.details?.some((d) =>
-            ['Tokyo Banana', 'Hada Labo Lotion', 'Matcha KitKat', 'Mini Totebag'].some((n) =>
-              d.nama_barang.includes(n)
-            )
-          )
-        ) {
-          o.nama_trip = 'Tokyo Spring Trip';
-        } else {
-          o.nama_trip = 'Bangkok Snack & Beauty Hunt';
-        }
+    const savedReviews = JSON.parse(rawReviews) as JastipReview[];
+    return orders.map((order) => {
+      const matchedReview = savedReviews.find((reviewItem) => reviewItem.order_id === order.id);
+      if (matchedReview) {
+        return {
+          ...order,
+          rating: matchedReview.rating,
+          review_comment: matchedReview.review_comment,
+        };
       }
-    }
+      return order;
+    });
+  }
 
-    return orders;
+  async getOrders(userId?: number, role?: UserRole): Promise<Order[]> {
+    const session = await this.getSavedSession();
+    const resolvedUserId = userId ?? session?.id;
+    const resolvedRole = role ?? session?.role ?? USER_ROLES.PENITIP;
+
+    try {
+      if (!resolvedUserId) {
+        return [];
+      }
+      const serverResponse = await fetchFromPhpServer<Order[]>('orderlist.php', 'GET', {
+        user_id: String(resolvedUserId),
+        role: resolvedRole,
+      });
+      const serverOrders = Array.isArray(serverResponse.data) ? serverResponse.data : [];
+      return this.mergeLocalReviewsIntoOrders(serverOrders);
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      await this.ensureLocalSeeded();
+      const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
+      const localOrders: Order[] = rawOrders ? (JSON.parse(rawOrders) as Order[]) : [...INITIAL_ORDERS];
+      return this.mergeLocalReviewsIntoOrders(localOrders);
+    }
   }
 
   async confirmOrderReceived(orderId: number): Promise<void> {
-    const orders = await this.getOrders();
-    const order = orders.find((o) => o.id === orderId);
-    if (order) {
-      order.status = 'Selesai';
-      order.is_saldo_released = 1;
-      await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+    const currentOrders = await this.getOrders();
+    const targetOrder = currentOrders.find((order) => order.id === orderId);
 
-      // 1. Cairkan saldo ke dompet Jastiper
-      const rawUsers = await AsyncStorage.getItem(STORAGE_KEYS.USERS);
-      if (rawUsers) {
-        const users: User[] = JSON.parse(rawUsers);
-        const jastiper = users.find((u) => u.id === order.jastiper_id);
-        if (jastiper) {
-          jastiper.saldo += order.total_harga;
-          await AsyncStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-        }
-      }
-      const session = await this.getSavedSession();
-      if (session && session.id === order.jastiper_id) {
-        session.saldo += order.total_harga;
-        await this.saveSession(session);
-      }
-
-      // 2. Catat riwayat uang masuk untuk Jastiper
-      const itemsText = order.details?.map((d) => d.nama_barang).join(', ') || 'Pesanan';
-      await this.addTransaction({
-        user_id: order.jastiper_id,
-        type: 'in',
-        title: `Pencairan Jastip (${itemsText})`,
-        description: `Pesanan ${order.order_code} telah selesai diterima pembeli`,
-        amount: order.total_harga,
+    try {
+      await fetchFromPhpServer('confirmorder.php', 'POST', {
+        order_id: String(orderId),
       });
-    }
-  }
 
-  async cancelOrder(orderId: number): Promise<void> {
-    const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-    if (rawOrders) {
-      let orders: Order[] = JSON.parse(rawOrders);
-      const target = orders.find((o) => o.id === orderId);
-      if (target) {
-        // 1. Refund saldo to user
-        const rawUsers = await AsyncStorage.getItem(STORAGE_KEYS.USERS);
-        if (rawUsers) {
-          const users: User[] = JSON.parse(rawUsers);
-          const buyer = users.find((u) => u.id === target.penitip_id);
-          if (buyer) {
-            buyer.saldo += target.total_harga;
-            await AsyncStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-          }
-        }
-        const session = await this.getSavedSession();
-        if (session && session.id === target.penitip_id) {
-          session.saldo += target.total_harga;
-          await this.saveSession(session);
-        }
+      if (targetOrder) {
+        const itemsText =
+          targetOrder.details?.map((detail) => detail.nama_barang).join(', ') || 'Pesanan';
+        await this.recordWalletTransaction({
+          user_id: targetOrder.jastiper_id,
+          type: WALLET_TRANSACTION_TYPE.IN,
+          title: `Pencairan Jastip (${itemsText})`,
+          description: `Pesanan ${targetOrder.order_code} selesai diterima pembeli`,
+          amount: targetOrder.total_harga,
+        });
+      }
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
 
-        // 2. Return stock to catalog
-        const rawItems = await AsyncStorage.getItem(STORAGE_KEYS.ITEMS);
-        if (rawItems && target.details) {
-          const items: Item[] = JSON.parse(rawItems);
-          for (const d of target.details) {
-            const it = items.find((i) => i.id === d.item_id || i.nama_barang === d.nama_barang);
-            if (it) {
-              it.stok += d.qty;
-            }
-          }
-          await AsyncStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
-        }
+      if (targetOrder) {
+        targetOrder.status = ORDER_STATUS.SELESAI;
+        targetOrder.is_saldo_released = 1;
+        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(currentOrders));
 
-        // 3. Remove order
-        orders = orders.filter((o) => o.id !== orderId);
-        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-
-        // 4. Catat riwayat pengembalian dana
-        await this.addTransaction({
-          user_id: target.penitip_id,
-          type: 'in',
-          title: 'Pengembalian Dana (Refund)',
-          description: `Pembatalan pesanan ${target.order_code}`,
-          amount: target.total_harga,
+        const itemsText =
+          targetOrder.details?.map((detail) => detail.nama_barang).join(', ') || 'Pesanan';
+        await this.recordWalletTransaction({
+          user_id: targetOrder.jastiper_id,
+          type: WALLET_TRANSACTION_TYPE.IN,
+          title: `Pencairan Jastip (${itemsText})`,
+          description: `Pesanan ${targetOrder.order_code} selesai diterima pembeli`,
+          amount: targetOrder.total_harga,
         });
       }
     }
   }
 
-  async submitReview(orderId: number, rating: number, comment: string): Promise<void> {
-    const orders = await this.getOrders();
-    const order = orders.find((o) => o.id === orderId);
-    if (order) {
-      order.rating = rating;
-      order.review_comment = comment;
+  async cancelOrder(orderId: number): Promise<void> {
+    const currentOrders = await this.getOrders();
+    const targetOrder = currentOrders.find((order) => order.id === orderId);
+
+    try {
+      await fetchFromPhpServer('cancelorder.php', 'POST', {
+        order_id: String(orderId),
+      });
+
+      if (targetOrder) {
+        await this.recordWalletTransaction({
+          user_id: targetOrder.penitip_id,
+          type: WALLET_TRANSACTION_TYPE.IN,
+          title: 'Pengembalian Dana (Refund)',
+          description: `Pembatalan pesanan ${targetOrder.order_code}`,
+          amount: targetOrder.total_harga,
+        });
+      }
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      if (targetOrder) {
+        const session = await this.getSavedSession();
+        if (session && session.id === targetOrder.penitip_id) {
+          await this.saveSession({ ...session, saldo: session.saldo + targetOrder.total_harga });
+        }
+
+        const remainingOrders = currentOrders.filter((order) => order.id !== orderId);
+        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(remainingOrders));
+
+        await this.recordWalletTransaction({
+          user_id: targetOrder.penitip_id,
+          type: WALLET_TRANSACTION_TYPE.IN,
+          title: 'Pengembalian Dana (Refund)',
+          description: `Pembatalan pesanan ${targetOrder.order_code}`,
+          amount: targetOrder.total_harga,
+        });
+      }
+    }
+  }
+
+  async updateItemStatus(
+    itemName: string,
+    nextStatus: UpdatableOrderItemStatus,
+    jastiperId?: number
+  ): Promise<void> {
+    const resolvedJastiperId = jastiperId ?? (await this.getSavedSession())?.id;
+    try {
+      await fetchFromPhpServer('updateitemstatus.php', 'POST', {
+        nama_barang: itemName,
+        next_status: nextStatus,
+        jastiper_id: String(resolvedJastiperId ?? 0),
+      });
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const rawOrders = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
+      if (!rawOrders) return;
+
+      const orders: Order[] = JSON.parse(rawOrders) as Order[];
+      const lowerTarget = itemName.toLowerCase().trim();
+      for (const order of orders) {
+        if (order.status === ORDER_STATUS.SELESAI) continue;
+        const hasMatchingItem = order.details?.some(
+          (detail) => detail.nama_barang.toLowerCase().trim() === lowerTarget
+        );
+        if (hasMatchingItem) {
+          order.status = nextStatus;
+        }
+      }
       await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
     }
   }
 
-  async getReviews(jastiperId?: number): Promise<JastipReview[]> {
-    const orders = await this.getOrders();
-    const reviewedOrders = orders.filter((o) => o.rating && o.rating > 0);
-    const reviews: JastipReview[] = reviewedOrders.map((o) => ({
-      id: o.id,
-      order_id: o.id,
-      order_code: o.order_code,
-      penitip_nama: o.penitip_nama || 'Rani Wijaya',
-      nama_trip: o.nama_trip || 'Tokyo Spring Trip',
-      items_summary: o.details?.map((d) => `${d.nama_barang} x${d.qty}`).join(', ') || 'Barang Titipan',
-      rating: o.rating || 5,
-      review_comment: o.review_comment || 'Pelayanan jastip memuaskan dan barang sampai dengan aman.',
-      created_at: o.created_at || '2026-04-14 12:00',
-    }));
+  // =========================================================================
+  // 8. LIVE TRIP GPS CHECK-IN (checkinlist.php, checkinlocation.php)
+  // =========================================================================
+  async getCheckins(tripId?: number): Promise<TripCheckin[]> {
+    try {
+      const queryParams: Record<string, string> = {};
+      if (tripId) {
+        queryParams.trip_id = String(tripId);
+      }
+      const serverResponse = await fetchFromPhpServer<TripCheckin[]>(
+        'checkinlist.php',
+        'GET',
+        queryParams
+      );
+      return Array.isArray(serverResponse.data) ? serverResponse.data : [];
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
 
-    if (reviews.length === 0) {
-      reviews.push({
-        id: 999,
-        order_id: 999,
-        order_code: 'JTG-0128',
-        penitip_nama: 'Rani Wijaya',
-        nama_trip: 'Tokyo Spring Trip',
-        items_summary: 'Pocky Matcha x6',
-        rating: 5,
-        review_comment: 'Titipan dibelikan lengkap dan packing sangat rapi pakai bubble wrap tebal! Jastiper sangat ramah dan amanah ⭐⭐⭐⭐⭐',
-        created_at: '2026-04-11 16:45',
+      await this.ensureLocalSeeded();
+      const rawCheckins = await AsyncStorage.getItem(STORAGE_KEYS.CHECKINS);
+      return rawCheckins ? (JSON.parse(rawCheckins) as TripCheckin[]) : [...INITIAL_CHECKINS];
+    }
+  }
+
+  async createCheckin(
+    checkinData: Omit<TripCheckin, 'id' | 'waktu_checkin'>
+  ): Promise<TripCheckin> {
+    try {
+      const serverResponse = await fetchFromPhpServer('checkinlocation.php', 'POST', {
+        trip_id: String(checkinData.trip_id),
+        jastiper_id: String(checkinData.jastiper_id),
+        nama_lokasi: checkinData.nama_lokasi,
+        latitude: String(checkinData.latitude),
+        longitude: String(checkinData.longitude),
+        foto_selfie_url: checkinData.foto_selfie_url,
       });
-    }
 
-    return reviews;
+      return {
+        ...checkinData,
+        id: serverResponse.checkin_id ?? Date.now(),
+        waktu_checkin: serverResponse.waktu_checkin ?? formatTimeHm(new Date()),
+        is_new: true,
+      };
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      const checkins = await this.getCheckins();
+      checkins.forEach((existingCheckin) => {
+        existingCheckin.is_new = false;
+      });
+
+      const createdCheckin: TripCheckin = {
+        ...checkinData,
+        id: Date.now(),
+        waktu_checkin: formatTimeHm(new Date()),
+        is_new: true,
+      };
+      checkins.unshift(createdCheckin);
+      await AsyncStorage.setItem(STORAGE_KEYS.CHECKINS, JSON.stringify(checkins));
+      return createdCheckin;
+    }
   }
 
-  async updateItemStatus(namaBarang: string, nextStatus: 'Dibeli' | 'Dikirim' | 'Tiba'): Promise<void> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.ORDERS);
-    if (raw) {
-      const orders: Order[] = JSON.parse(raw);
-      let updated = false;
-      for (const ord of orders) {
-        if (ord.details) {
-          const hasItem = ord.details.some(
-            (d) =>
-              d.nama_barang.toLowerCase().trim() === namaBarang.toLowerCase().trim() ||
-              d.nama_barang.toLowerCase().includes(namaBarang.toLowerCase()) ||
-              namaBarang.toLowerCase().includes(d.nama_barang.toLowerCase())
-          );
-          if (hasItem) {
-            ord.status = nextStatus;
-            updated = true;
-          }
+  // =========================================================================
+  // 9. SUMMARY BELANJAAN JASTIPER (summaryorders.php)
+  // =========================================================================
+  async getSummary(
+    tripFilter: string = ALL_FILTER_OPTION,
+    jastiperId?: number
+  ): Promise<OrderSummaryResponse> {
+    const resolvedJastiperId = jastiperId ?? (await this.getSavedSession())?.id;
+
+    try {
+      const queryParams: Record<string, string> = { trip_filter: tripFilter };
+      if (resolvedJastiperId) {
+        queryParams.jastiper_id = String(resolvedJastiperId);
+      }
+      const serverResponse = await fetchFromPhpServer<OrderSummaryResponse>(
+        'summaryorders.php',
+        'GET',
+        queryParams
+      );
+      return (
+        serverResponse.data ?? {
+          total_barang: 0,
+          summary_list: [],
+          available_trips: [],
         }
+      );
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
       }
-      if (updated) {
-        await AsyncStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-      }
-    }
-  }
 
-  // --- GPS CHECKIN ---
-  async getCheckins(): Promise<TripCheckin[]> {
-    await this.ensureSeeded();
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.CHECKINS);
-    return raw ? JSON.parse(raw) : INITIAL_CHECKINS;
-  }
+      const orders = await this.getOrders();
+      const activeOrders = orders.filter((order) => order.status !== ORDER_STATUS.SELESAI);
 
-  async createCheckin(checkin: Omit<TripCheckin, 'id' | 'waktu_checkin'>): Promise<TripCheckin> {
-    const checkins = await this.getCheckins();
-    // Nonaktifkan badge terbaru pada yang lama
-    checkins.forEach((c) => (c.is_new = false));
+      const availableTripSet = new Set<string>();
+      activeOrders.forEach((order) => {
+        if (order.nama_trip) availableTripSet.add(order.nama_trip);
+      });
 
-    const now = new Date();
-    const waktu = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const newCheckin: TripCheckin = {
-      ...checkin,
-      id: Date.now(),
-      waktu_checkin: waktu,
-      is_new: true,
-    };
-    checkins.unshift(newCheckin);
-    await AsyncStorage.setItem(STORAGE_KEYS.CHECKINS, JSON.stringify(checkins));
-    return newCheckin;
-  }
+      const filteredOrders =
+        tripFilter && tripFilter !== ALL_FILTER_OPTION
+          ? activeOrders.filter(
+              (order) =>
+                order.nama_trip && order.nama_trip.toLowerCase().includes(tripFilter.toLowerCase())
+            )
+          : activeOrders;
 
-  // --- SUMMARY FOR JASTIPER ---
-  async getSummary(tripFilter?: string): Promise<{
-    total_barang: number;
-    summary_list: OrderSummaryItem[];
-    available_trips: string[];
-  }> {
-    const orders = await this.getOrders();
-    // Hanya masukkan pesanan yang belum Selesai (karena barang yang sudah selesai diterima pembeli sudah rampung)
-    const activeOrders = orders.filter((o) => o.status !== 'Selesai');
+      const summaryMap: Record<
+        string,
+        { quantity: number; buyers: Set<string>; tripName?: string; status: string }
+      > = {};
 
-    const tripSet = new Set<string>();
-    activeOrders.forEach((o) => {
-      if (o.nama_trip) tripSet.add(o.nama_trip);
-    });
-
-    const filtered =
-      tripFilter && tripFilter !== 'Semua'
-        ? activeOrders.filter(
-            (o) => o.nama_trip && o.nama_trip.toLowerCase().includes(tripFilter.toLowerCase())
-          )
-        : activeOrders;
-
-    const summaryMap: Record<
-      string,
-      { qty: number; buyers: Set<string>; trip?: string; status: string }
-    > = {};
-
-    for (const ord of filtered) {
-      const buyer = ord.penitip_nama ?? 'Pembeli';
-      if (ord.details) {
-        for (const d of ord.details) {
-          if (!summaryMap[d.nama_barang]) {
-            summaryMap[d.nama_barang] = {
-              qty: 0,
-              buyers: new Set(),
-              trip: ord.nama_trip || 'Bangkok Snack & Beauty Hunt',
-              status: ord.status === 'Dipesan' ? 'Perlu Dibeli' : ord.status,
+      for (const order of filteredOrders) {
+        const buyerName = order.penitip_nama ?? 'Pembeli';
+        for (const detail of order.details ?? []) {
+          if (!summaryMap[detail.nama_barang]) {
+            summaryMap[detail.nama_barang] = {
+              quantity: 0,
+              buyers: new Set<string>(),
+              tripName: order.nama_trip ?? 'Open Trip',
+              status:
+                order.status === ORDER_STATUS.DIPESAN ? SUMMARY_STATUS.PERLU_DIBELI : order.status,
             };
           }
-          summaryMap[d.nama_barang].qty += d.qty;
-          summaryMap[d.nama_barang].buyers.add(buyer);
-          // Jika ada yang masih dipesan, prioritaskan label 'Perlu Dibeli'
-          if (ord.status === 'Dipesan') {
-            summaryMap[d.nama_barang].status = 'Perlu Dibeli';
+          summaryMap[detail.nama_barang].quantity += detail.qty;
+          summaryMap[detail.nama_barang].buyers.add(buyerName);
+          if (order.status === ORDER_STATUS.DIPESAN) {
+            summaryMap[detail.nama_barang].status = SUMMARY_STATUS.PERLU_DIBELI;
           }
         }
       }
-    }
 
-    let total = 0;
-    const list: OrderSummaryItem[] = Object.keys(summaryMap).map((name) => {
-      total += summaryMap[name].qty;
-      return {
-        nama_barang: name,
-        total_qty: summaryMap[name].qty,
-        pemesan: Array.from(summaryMap[name].buyers).join(', '),
-        nama_trip: summaryMap[name].trip,
-        status: summaryMap[name].status,
-      };
-    });
-
-    return {
-      total_barang: total,
-      summary_list: list,
-      available_trips: Array.from(tripSet),
-    };
-  }
-
-  // --- WALLET TRANSACTIONS ---
-  async getTransactions(userId?: number): Promise<WalletTransaction[]> {
-    await this.ensureSeeded();
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
-    const all: WalletTransaction[] = raw ? JSON.parse(raw) : [...INITIAL_TRANSACTIONS];
-    if (userId) {
-      return all.filter((t) => t.user_id === userId);
-    }
-    return all;
-  }
-
-  async addTransaction(tx: Omit<WalletTransaction, 'id' | 'created_at'>): Promise<WalletTransaction> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
-    const all: WalletTransaction[] = raw ? JSON.parse(raw) : [...INITIAL_TRANSACTIONS];
-    const now = new Date();
-    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const newTx: WalletTransaction = {
-      ...tx,
-      id: Date.now(),
-      created_at: dateStr,
-    };
-    all.unshift(newTx);
-    await AsyncStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(all));
-    return newTx;
-  }
-
-  // --- BASE64 UPLOADER (RUBRIK D) ---
-  async uploadBase64Image(id: string, base64: string): Promise<string> {
-    try {
-      const form = new URLSearchParams({ id, image: base64 });
-      const resp = await fetch(`${API_BASE_URL}/uploadimage.php`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form.toString(),
+      let totalQuantity = 0;
+      const summaryList: OrderSummaryItem[] = Object.keys(summaryMap).map((itemName) => {
+        totalQuantity += summaryMap[itemName].quantity;
+        return {
+          nama_barang: itemName,
+          total_qty: summaryMap[itemName].quantity,
+          pemesan: Array.from(summaryMap[itemName].buyers).join(', '),
+          nama_trip: summaryMap[itemName].tripName,
+          status: summaryMap[itemName].status,
+        };
       });
-      const data = await resp.json();
-      if (data.result === 'success' && data.image_url) {
-        return data.image_url;
-      }
-    } catch {
-      // Fallback: return data URI
+
+      return {
+        total_barang: totalQuantity,
+        summary_list: summaryList,
+        available_trips: Array.from(availableTripSet),
+      };
     }
-    return `data:image/png;base64,${base64}`;
+  }
+
+  // =========================================================================
+  // 10. RIWAYAT TRANSAKSI DOMPET & ULASAN (Disimpan lokal di AsyncStorage
+  //     karena tabel wallet_transactions dan reviews tidak tersedia di DB kampus)
+  // =========================================================================
+  async getTransactions(userId?: number): Promise<WalletTransaction[]> {
+    await this.ensureLocalSeeded();
+    const rawTransactions = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+    const allTransactions: WalletTransaction[] = rawTransactions
+      ? (JSON.parse(rawTransactions) as WalletTransaction[])
+      : [...INITIAL_TRANSACTIONS];
+    return userId
+      ? allTransactions.filter((transaction) => transaction.user_id === userId)
+      : allTransactions;
+  }
+
+  async submitReview(orderId: number, rating: number, reviewComment: string): Promise<void> {
+    const orders = await this.getOrders();
+    const targetOrder = orders.find((order) => order.id === orderId);
+
+    const rawReviews = await AsyncStorage.getItem(STORAGE_KEYS.REVIEWS);
+    const savedReviews: JastipReview[] = rawReviews ? (JSON.parse(rawReviews) as JastipReview[]) : [];
+
+    const newReview: JastipReview = {
+      id: Date.now(),
+      order_id: orderId,
+      order_code: targetOrder?.order_code ?? `ORD-${orderId}`,
+      penitip_nama: targetOrder?.penitip_nama ?? USER_ROLES.PENITIP,
+      nama_trip: targetOrder?.nama_trip ?? 'Open Trip',
+      items_summary:
+        targetOrder?.details?.map((detail) => `${detail.nama_barang} x${detail.qty}`).join(', ') ||
+        'Barang Titipan',
+      rating,
+      review_comment: reviewComment,
+      created_at: formatDateTimeToSql(new Date()),
+    };
+
+    const existingIndex = savedReviews.findIndex((reviewItem) => reviewItem.order_id === orderId);
+    if (existingIndex !== -1) {
+      savedReviews[existingIndex] = newReview;
+    } else {
+      savedReviews.unshift(newReview);
+    }
+
+    await AsyncStorage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(savedReviews));
+  }
+
+  async getReviews(_jastiperId?: number): Promise<JastipReview[]> {
+    const rawReviews = await AsyncStorage.getItem(STORAGE_KEYS.REVIEWS);
+    return rawReviews ? (JSON.parse(rawReviews) as JastipReview[]) : [];
+  }
+
+  // =========================================================================
+  // 11. UPLOAD GAMBAR BASE64 (uploadimage.php)
+  // =========================================================================
+  async uploadBase64Image(folderId: string, base64Data: string): Promise<string> {
+    try {
+      const serverResponse = await fetchFromPhpServer('uploadimage.php', 'POST', {
+        id: folderId,
+        image: base64Data,
+      });
+      if (!serverResponse.image_url) {
+        throw new Error('URL gambar tidak dikembalikan oleh server.');
+      }
+      return serverResponse.image_url;
+    } catch (error: unknown) {
+      if (!shouldUseOfflineFallback(error)) {
+        throw error;
+      }
+
+      if (base64Data.startsWith('data:image/')) {
+        return base64Data;
+      }
+      return `data:image/png;base64,${base64Data}`;
+    }
   }
 }
 

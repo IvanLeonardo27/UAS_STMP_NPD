@@ -18,15 +18,18 @@ import { api } from '@/services/api';
 import { WalletTransaction } from '@/types/jastip';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { MIN_TOPUP_AMOUNT, QUICK_TOPUP_AMOUNTS } from '@/constants/appConfig';
+import { WALLET_TRANSACTION_TYPE } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
-const QUICK_AMOUNTS = [50000, 100000, 250000, 500000];
+const QUICK_AMOUNTS = [...QUICK_TOPUP_AMOUNTS];
 
 export default function SaldoScreen() {
   const { user, role, updateSaldo, refreshUser } = useAuth();
   const [topupAmount, setTopupAmount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
-  const [txFilter, setTxFilter] = useState<'all' | 'in' | 'out'>('all');
+  const [transactionFilter, setTransactionFilter] = useState<'all' | 'in' | 'out'>('all');
   const [refreshing, setRefreshing] = useState(false);
 
   const formattedSaldo = user ? `Rp ${Number(user.saldo).toLocaleString('id-ID')}` : 'Rp 0';
@@ -34,11 +37,14 @@ export default function SaldoScreen() {
   const loadTransactions = useCallback(async () => {
     try {
       if (user) {
-        const list = await api.getTransactions(user.id);
-        setTransactions(list);
+        const transactionList = await api.getTransactions(user.id);
+        setTransactions(transactionList);
       }
-    } catch (e) {
-      console.warn('Failed to load transactions:', e);
+    } catch (error: unknown) {
+      console.warn(
+        'Failed to load transactions:',
+        getErrorMessage(error, 'Failed to fetch wallet transactions')
+      );
     } finally {
       setRefreshing(false);
     }
@@ -51,7 +57,7 @@ export default function SaldoScreen() {
     }, [refreshUser, loadTransactions])
   );
 
-  const onRefresh = async () => {
+  const handleRefresh = async () => {
     setRefreshing(true);
     await refreshUser();
     await loadTransactions();
@@ -59,8 +65,11 @@ export default function SaldoScreen() {
 
   const handleTopup = async () => {
     const amount = Number(topupAmount.replace(/[^0-9]/g, ''));
-    if (!amount || amount < 10000) {
-      Alert.alert('Perhatian', 'Nominal top up minimal Rp 10.000.');
+    if (!amount || amount < MIN_TOPUP_AMOUNT) {
+      Alert.alert(
+        'Perhatian',
+        `Nominal top up minimal Rp ${MIN_TOPUP_AMOUNT.toLocaleString('id-ID')}.`
+      );
       return;
     }
 
@@ -69,17 +78,24 @@ export default function SaldoScreen() {
       await updateSaldo(amount);
       setTopupAmount('');
       await loadTransactions();
-      Alert.alert('Berhasil', `Top up sebesar Rp ${amount.toLocaleString('id-ID')} berhasil ditambahkan ke saldo kamu!`);
-    } catch (err: any) {
-      Alert.alert('Gagal', err.message || 'Gagal melakukan top up.');
+      Alert.alert(
+        'Berhasil',
+        `Top up sebesar Rp ${amount.toLocaleString('id-ID')} berhasil ditambahkan ke saldo kamu!`
+      );
+    } catch (error: unknown) {
+      Alert.alert('Gagal', getErrorMessage(error, 'Gagal melakukan top up.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const filteredTransactions = transactions.filter((t) => {
-    if (txFilter === 'in') return t.type === 'in';
-    if (txFilter === 'out') return t.type === 'out';
+  const filteredTransactions = transactions.filter((transaction) => {
+    if (transactionFilter === WALLET_TRANSACTION_TYPE.IN) {
+      return transaction.type === WALLET_TRANSACTION_TYPE.IN;
+    }
+    if (transactionFilter === WALLET_TRANSACTION_TYPE.OUT) {
+      return transaction.type === WALLET_TRANSACTION_TYPE.OUT;
+    }
     return true;
   });
 
@@ -89,7 +105,7 @@ export default function SaldoScreen() {
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
         {/* Main Big Teal Balance Card */}
         <View style={styles.balanceCard}>
@@ -115,13 +131,13 @@ export default function SaldoScreen() {
 
           {/* Quick Choice Chips */}
           <View style={styles.quickChipsRow}>
-            {QUICK_AMOUNTS.map((amt) => (
+            {QUICK_AMOUNTS.map((quickAmount) => (
               <TouchableOpacity
-                key={amt}
+                key={quickAmount}
                 style={styles.chipButton}
-                onPress={() => setTopupAmount(String(amt))}
+                onPress={() => setTopupAmount(String(quickAmount))}
               >
-                <Text style={styles.chipText}>+{amt.toLocaleString('id-ID')}</Text>
+                <Text style={styles.chipText}>+{quickAmount.toLocaleString('id-ID')}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -156,40 +172,56 @@ export default function SaldoScreen() {
           {/* Filter Chips */}
           <View style={styles.filterRow}>
             <TouchableOpacity
-              style={[styles.filterChip, txFilter === 'all' && styles.filterChipActive]}
-              onPress={() => setTxFilter('all')}
+              style={[styles.filterChip, transactionFilter === 'all' && styles.filterChipActive]}
+              onPress={() => setTransactionFilter('all')}
             >
-              <Text style={[styles.filterChipText, txFilter === 'all' && styles.filterChipTextActive]}>
+              <Text style={[styles.filterChipText, transactionFilter === 'all' && styles.filterChipTextActive]}>
                 Semua
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.filterChip, txFilter === 'in' && styles.filterChipActive]}
-              onPress={() => setTxFilter('in')}
+              style={[
+                styles.filterChip,
+                transactionFilter === WALLET_TRANSACTION_TYPE.IN && styles.filterChipActive,
+              ]}
+              onPress={() => setTransactionFilter(WALLET_TRANSACTION_TYPE.IN)}
             >
               <Ionicons
                 name="arrow-down"
                 size={12}
-                color={txFilter === 'in' ? '#FFFFFF' : '#137333'}
+                color={transactionFilter === WALLET_TRANSACTION_TYPE.IN ? '#FFFFFF' : '#137333'}
                 style={{ marginRight: 4 }}
               />
-              <Text style={[styles.filterChipText, txFilter === 'in' && styles.filterChipTextActive]}>
+              <Text
+                style={[
+                  styles.filterChipText,
+                  transactionFilter === WALLET_TRANSACTION_TYPE.IN && styles.filterChipTextActive,
+                ]}
+              >
                 Uang Masuk
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.filterChip, txFilter === 'out' && styles.filterChipActive]}
-              onPress={() => setTxFilter('out')}
+              style={[
+                styles.filterChip,
+                transactionFilter === WALLET_TRANSACTION_TYPE.OUT && styles.filterChipActive,
+              ]}
+              onPress={() => setTransactionFilter(WALLET_TRANSACTION_TYPE.OUT)}
             >
               <Ionicons
                 name="arrow-up"
                 size={12}
-                color={txFilter === 'out' ? '#FFFFFF' : '#D9383A'}
+                color={transactionFilter === WALLET_TRANSACTION_TYPE.OUT ? '#FFFFFF' : '#D9383A'}
                 style={{ marginRight: 4 }}
               />
-              <Text style={[styles.filterChipText, txFilter === 'out' && styles.filterChipTextActive]}>
+              <Text
+                style={[
+                  styles.filterChipText,
+                  transactionFilter === WALLET_TRANSACTION_TYPE.OUT && styles.filterChipTextActive,
+                ]}
+              >
                 Pengeluaran
               </Text>
             </TouchableOpacity>
@@ -205,10 +237,10 @@ export default function SaldoScreen() {
               </Text>
             </View>
           ) : (
-            filteredTransactions.map((tx) => {
-              const isIncome = tx.type === 'in';
+            filteredTransactions.map((transaction) => {
+              const isIncome = transaction.type === WALLET_TRANSACTION_TYPE.IN;
               return (
-                <View key={tx.id} style={styles.txItemRow}>
+                <View key={transaction.id} style={styles.txItemRow}>
                   {/* Left Icon */}
                   <View
                     style={[
@@ -225,13 +257,13 @@ export default function SaldoScreen() {
 
                   {/* Title & Description */}
                   <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.txTitleText}>{tx.title}</Text>
-                    {tx.description ? (
+                    <Text style={styles.txTitleText}>{transaction.title}</Text>
+                    {transaction.description ? (
                       <Text style={styles.txDescText} numberOfLines={1}>
-                        {tx.description}
+                        {transaction.description}
                       </Text>
                     ) : null}
-                    <Text style={styles.txDateText}>{tx.created_at}</Text>
+                    <Text style={styles.txDateText}>{transaction.created_at}</Text>
                   </View>
 
                   {/* Amount & Badge */}
@@ -242,7 +274,7 @@ export default function SaldoScreen() {
                         isIncome ? styles.txAmountIncome : styles.txAmountExpense,
                       ]}
                     >
-                      {isIncome ? '+' : '-'}Rp {Number(tx.amount).toLocaleString('id-ID')}
+                      {isIncome ? '+' : '-'}Rp {Number(transaction.amount).toLocaleString('id-ID')}
                     </Text>
                     <View
                       style={[

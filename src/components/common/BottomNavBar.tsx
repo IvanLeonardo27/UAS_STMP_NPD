@@ -2,40 +2,42 @@ import React from 'react';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { JasTipColors } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, usePathname } from 'expo-router';
+import { Href, useRouter, usePathname } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { USER_ROLES } from '@/constants/status';
 
 export function BottomNavBar() {
   const router = useRouter();
   const pathname = usePathname();
   const { role } = useAuth();
 
-  const isTabActive = (route: string) => {
-    if (route === '/(main)' && (pathname === '/(main)' || pathname === '/(main)/' || pathname === '/')) {
-      return true;
-    }
-    return pathname.includes(route);
-  };
+  const isCatalogActive =
+    (pathname === '/(main)' || pathname === '/(main)/' || pathname === '/') &&
+    !pathname.includes('live') &&
+    !pathname.includes('saldo') &&
+    !pathname.includes('profile') &&
+    !pathname.includes('orders') &&
+    !pathname.includes('dashboard');
 
   return (
     <View style={styles.navContainer}>
       {/* Tab 1: Katalog */}
       <TouchableOpacity
         style={styles.tabButton}
-        onPress={() => router.replace('/(main)' as any)}
+        onPress={() => router.replace('/(main)' as Href)}
         activeOpacity={0.7}
       >
         <Ionicons
-          name={isTabActive('/(main)') && !pathname.includes('live') && !pathname.includes('saldo') && !pathname.includes('profile') && !pathname.includes('orders') && !pathname.includes('dashboard') ? 'grid' : 'grid-outline'}
+          name={isCatalogActive ? 'grid' : 'grid-outline'}
           size={22}
-          color={isTabActive('/(main)') && !pathname.includes('live') && !pathname.includes('saldo') && !pathname.includes('profile') && !pathname.includes('orders') && !pathname.includes('dashboard') ? JasTipColors.primary : JasTipColors.textMuted}
+          color={isCatalogActive ? JasTipColors.primary : JasTipColors.textMuted}
         />
       </TouchableOpacity>
 
       {/* Tab 2: Live Trip */}
       <TouchableOpacity
         style={styles.tabButton}
-        onPress={() => router.replace('/(main)/live-trip' as any)}
+        onPress={() => router.replace('/(main)/live-trip' as Href)}
         activeOpacity={0.7}
       >
         <Ionicons
@@ -45,21 +47,21 @@ export function BottomNavBar() {
         />
       </TouchableOpacity>
 
-      {/* Tab 3: Tengah (Dashboard Jastiper vs Pesanan Saya / Request) */}
+      {/* Tab 3: Tengah (Dashboard Jastiper vs Pesanan Saya) */}
       <TouchableOpacity
         style={styles.tabButton}
         onPress={() => {
-          if (role === 'Jastiper') {
-            router.replace('/(main)/dashboard-jastiper' as any);
+          if (role === USER_ROLES.JASTIPER) {
+            router.replace('/(main)/dashboard-jastiper' as Href);
           } else {
-            router.replace('/(main)/orders' as any);
+            router.replace('/(main)/orders' as Href);
           }
         }}
         activeOpacity={0.7}
       >
         <Ionicons
           name={
-            role === 'Jastiper'
+            role === USER_ROLES.JASTIPER
               ? pathname.includes('dashboard')
                 ? 'briefcase'
                 : 'briefcase-outline'
@@ -69,8 +71,8 @@ export function BottomNavBar() {
           }
           size={23}
           color={
-            (role === 'Jastiper' && pathname.includes('dashboard')) ||
-            (role === 'Penitip' && pathname.includes('orders'))
+            (role === USER_ROLES.JASTIPER && pathname.includes('dashboard')) ||
+            (role === USER_ROLES.PENITIP && pathname.includes('orders'))
               ? JasTipColors.primary
               : JasTipColors.textMuted
           }
@@ -80,7 +82,7 @@ export function BottomNavBar() {
       {/* Tab 4: Saldo */}
       <TouchableOpacity
         style={styles.tabButton}
-        onPress={() => router.replace('/(main)/saldo' as any)}
+        onPress={() => router.replace('/(main)/saldo' as Href)}
         activeOpacity={0.7}
       >
         <Ionicons
@@ -93,7 +95,7 @@ export function BottomNavBar() {
       {/* Tab 5: Profil */}
       <TouchableOpacity
         style={styles.tabButton}
-        onPress={() => router.replace('/(main)/profile' as any)}
+        onPress={() => router.replace('/(main)/profile' as Href)}
         activeOpacity={0.7}
       >
         <Ionicons

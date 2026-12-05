@@ -14,29 +14,36 @@ import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { api } from '@/services/api';
 import { Item } from '@/types/jastip';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { Href, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
+import { DATE_FORMAT_HINT } from '@/constants/appConfig';
+import { TRIP_STATUS } from '@/constants/status';
+import { getDefaultTripDates, normalizeToIsoDate } from '@/utils/date';
+import { getErrorMessage } from '@/utils/error';
 
 export default function OpenTripScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const defaultDates = getDefaultTripDates();
 
-  const [tempTripId] = useState(() => Date.now());
-  const [namaTrip, setNamaTrip] = useState('');
-  const [lokasiTujuan, setLokasiTujuan] = useState('');
-  const [tglBerangkat, setTglBerangkat] = useState('12/04/2026');
-  const [tglKembali, setTglKembali] = useState('20/04/2026');
+  // ID trip asli dari MySQL (diisi setelah trip tersimpan, agar tidak overflow INT)
+  const [createdTripId, setCreatedTripId] = useState<number | null>(null);
+  const [tripName, setTripName] = useState('');
+  const [destination, setDestination] = useState('');
+  const [departureDate, setDepartureDate] = useState(defaultDates.departureDate);
+  const [returnDate, setReturnDate] = useState(defaultDates.returnDate);
   const [tripItems, setTripItems] = useState<Item[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Saat buat trip baru, katalog barang trip diawali dalam keadaan KOSONG (0 barang).
-  // Hanya barang yang ditambahkan untuk tripId ini yang akan muncul di daftar.
   const loadTripItems = useCallback(async () => {
-    const catalog = await api.getCatalog();
-    const itemsForThisTrip = catalog.filter((i) => i.trip_id === tempTripId);
-    setTripItems(itemsForThisTrip);
-  }, [tempTripId]);
+    if (!createdTripId) {
+      setTripItems([]);
+      return;
+    }
+    const tripDetail = await api.getTripDetail(createdTripId);
+    setTripItems(tripDetail?.items ?? []);
+  }, [createdTripId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -44,39 +51,93 @@ export default function OpenTripScreen() {
     }, [loadTripItems])
   );
 
-  const handleOpenTrip = async () => {
-    if (!namaTrip.trim() || !lokasiTujuan.trim()) {
-      Alert.alert('Perhatian', 'Nama trip dan lokasi tujuan wajib diisi.');
-      return;
+  const validateAndEnsureTripSaved = async (): Promise<number | null> => {
+    if (!user) {
+      Alert.alert('Sesi berakhir', 'Silakan login kembali untuk membuka trip baru.');
+      return null;
+    }
+    if (!tripName.trim() || !destination.trim()) {
+      Alert.alert('Perhatian', 'Nama trip dan lokasi tujuan wajib diisi terlebih dahulu.');
+      return null;
     }
 
+    const normalizedDeparture = normalizeToIsoDate(departureDate);
+    const normalizedReturn = normalizeToIsoDate(returnDate);
+    if (!normalizedDeparture || !normalizedReturn) {
+      Alert.alert('Format Tanggal Salah', `Gunakan format tanggal ${DATE_FORMAT_HINT} yang valid.`);
+      return null;
+    }
+
+    if (createdTripId) {
+      await api.updateTrip({
+        id: createdTripId,
+        user_id: user.id,
+        nama_trip: tripName.trim(),
+        lokasi_tujuan: destination.trim(),
+        tgl_berangkat: normalizedDeparture,
+        tgl_kembali: normalizedReturn,
+        status: TRIP_STATUS.AKTIF,
+      });
+      return createdTripId;
+    }
+
+    const createdTrip = await api.createTrip({
+      user_id: user.id,
+      nama_trip: tripName.trim(),
+      lokasi_tujuan: destination.trim(),
+      tgl_berangkat: normalizedDeparture,
+      tgl_kembali: normalizedReturn,
+    });
+    setCreatedTripId(createdTrip.id);
+    return createdTrip.id;
+  };
+
+  const handleAddItemToNewTrip = async () => {
     setIsSubmitting(true);
     try {
-      await api.createTrip({
-        id: tempTripId,
-        user_id: user ? user.id : 1,
-        nama_trip: namaTrip.trim(),
-        lokasi_tujuan: lokasiTujuan.trim(),
-        tgl_berangkat: tglBerangkat,
-        tgl_kembali: tglKembali,
-      });
+      const savedTripId = await validateAndEnsureTripSaved();
+      if (!savedTripId) return;
+
+      router.push({
+        pathname: '/item-form',
+        params: {
+          tripId: String(savedTripId),
+          namaTrip: tripName.trim(),
+          from: 'open-trip',
+        },
+      } as Href);
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal menyimpan data trip sebelum menambah barang.');
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('Gagal', message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOpenTrip = async () => {
+    setIsSubmitting(true);
+    try {
+      const savedTripId = await validateAndEnsureTripSaved();
+      if (!savedTripId) return;
 
       if (Platform.OS === 'web') {
         window.alert('Open Trip berhasil dibuka!');
-        router.replace('/(main)' as any);
+        router.replace('/(main)' as Href);
       } else {
         Alert.alert('Berhasil', 'Open Trip berhasil dibuka!', [
           {
             text: 'OK',
-            onPress: () => router.replace('/(main)' as any),
+            onPress: () => router.replace('/(main)' as Href),
           },
         ]);
       }
-    } catch (err: any) {
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal membuka trip.');
       if (Platform.OS === 'web') {
-        window.alert(err.message || 'Gagal membuka trip.');
+        window.alert(message);
       } else {
-        Alert.alert('Gagal', err.message || 'Gagal membuka trip.');
+        Alert.alert('Gagal', message);
       }
     } finally {
       setIsSubmitting(false);
@@ -94,8 +155,8 @@ export default function OpenTripScreen() {
             style={styles.inputField}
             placeholder="mis. Tokyo Spring Trip"
             placeholderTextColor={JasTipColors.textMuted}
-            value={namaTrip}
-            onChangeText={setNamaTrip}
+            value={tripName}
+            onChangeText={setTripName}
           />
 
           <Text style={styles.fieldLabel}>Lokasi tujuan</Text>
@@ -103,8 +164,8 @@ export default function OpenTripScreen() {
             style={styles.inputField}
             placeholder="mis. Tokyo, Jepang"
             placeholderTextColor={JasTipColors.textMuted}
-            value={lokasiTujuan}
-            onChangeText={setLokasiTujuan}
+            value={destination}
+            onChangeText={setDestination}
           />
 
           {/* Date Row */}
@@ -115,8 +176,9 @@ export default function OpenTripScreen() {
                 <Ionicons name="calendar-outline" size={16} color={JasTipColors.primary} style={{ marginRight: 6 }} />
                 <TextInput
                   style={styles.dateText}
-                  value={tglBerangkat}
-                  onChangeText={setTglBerangkat}
+                  value={departureDate}
+                  onChangeText={setDepartureDate}
+                  placeholder={DATE_FORMAT_HINT}
                 />
               </View>
             </View>
@@ -127,8 +189,9 @@ export default function OpenTripScreen() {
                 <Ionicons name="calendar-outline" size={16} color={JasTipColors.primary} style={{ marginRight: 6 }} />
                 <TextInput
                   style={styles.dateText}
-                  value={tglKembali}
-                  onChangeText={setTglKembali}
+                  value={returnDate}
+                  onChangeText={setReturnDate}
+                  placeholder={DATE_FORMAT_HINT}
                 />
               </View>
             </View>
@@ -163,14 +226,17 @@ export default function OpenTripScreen() {
                         pathname: '/item-form',
                         params: {
                           itemId: String(item.id),
-                          tripId: String(tempTripId),
+                          tripId: createdTripId ? String(createdTripId) : undefined,
+                          namaTrip: tripName.trim(),
                           namaBarang: item.nama_barang,
                           harga: String(item.harga),
                           stok: String(item.stok),
                           deskripsi: item.deskripsi,
                           fotoUrl: item.foto_url,
+                          categories: JSON.stringify(item.category_list ?? []),
+                          from: 'open-trip',
                         },
-                      } as any)
+                      } as Href)
                     }
                   >
                     <Ionicons name="create-outline" size={18} color={JasTipColors.primary} />
@@ -182,12 +248,8 @@ export default function OpenTripScreen() {
             {/* Tombol Tambah Barang */}
             <TouchableOpacity
               style={styles.addBarangBtn}
-              onPress={() =>
-                router.push({
-                  pathname: '/item-form',
-                  params: { tripId: String(tempTripId) },
-                } as any)
-              }
+              onPress={handleAddItemToNewTrip}
+              disabled={isSubmitting}
               activeOpacity={0.8}
             >
               <Ionicons name="add" size={18} color={JasTipColors.primary} style={{ marginRight: 6 }} />

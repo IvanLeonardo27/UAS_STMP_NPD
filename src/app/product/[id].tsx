@@ -11,62 +11,60 @@ import {
   Modal,
   Animated,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { JasTipColors } from '@/constants/theme';
 import { Item } from '@/types/jastip';
 import { api } from '@/services/api';
+import { useAuth } from '@/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
+import { TRIP_STATUS } from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { user } = useAuth();
 
   const [item, setItem] = useState<Item | null>(null);
-  const [qty, setQty] = useState(1);
+  const [quantity, setQuantity] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
 
   // Modal Animasi Sukses Masuk Keranjang
   const [successModalVisible, setSuccessModalVisible] = useState(false);
-  const [lastAddedQty, setLastAddedQty] = useState(1);
+  const [lastAddedQuantity, setLastAddedQuantity] = useState(1);
   const [scaleAnim] = useState(new Animated.Value(0.3));
 
   useEffect(() => {
-    let active = true;
+    let isActive = true;
     (async () => {
       if (id) {
-        const found = await api.getItemDetail(Number(id));
-        if (active && found) {
-          setItem(found);
-          setQty(found.stok > 0 ? 1 : 0);
+        const foundItem = await api.getItemDetail(Number(id));
+        if (isActive && foundItem) {
+          setItem(foundItem);
+          setQuantity(foundItem.stok > 0 ? 1 : 0);
         }
       }
-      if (active) setIsLoading(false);
+      if (isActive) setIsLoading(false);
     })();
     return () => {
-      active = false;
+      isActive = false;
     };
   }, [id]);
 
   const handleAddToCart = async () => {
     if (!item || item.stok <= 0) return;
-    const addCount = Math.min(qty, item.stok);
+    const addCount = Math.min(quantity, item.stok);
     if (addCount <= 0) return;
 
     setIsAdding(true);
-    setLastAddedQty(addCount);
+    setLastAddedQuantity(addCount);
 
     try {
-      // 1. Simpan ke Keranjang & Kurangi stok di database/storage
-      const { remainingStock } = await api.addToCart(item, addCount);
+      const { remainingStock } = await api.addToCart(item, addCount, user?.id);
+      setItem((prevItem) => (prevItem ? { ...prevItem, stok: remainingStock } : null));
+      setQuantity(remainingStock > 0 ? 1 : 0);
 
-      // 2. Langsung kurangi sisa stok barang di tampilan layar seketika
-      setItem((prev) => (prev ? { ...prev, stok: remainingStock } : null));
-
-      // 3. Reset counter kuantitas
-      setQty(remainingStock > 0 ? 1 : 0);
-
-      // 4. Munculkan animasi pop-up sukses checkout ke keranjang
       setSuccessModalVisible(true);
       Animated.spring(scaleAnim, {
         toValue: 1,
@@ -74,8 +72,8 @@ export default function ProductDetailScreen() {
         tension: 40,
         useNativeDriver: true,
       }).start();
-    } catch (err) {
-      console.warn('Gagal menambah ke keranjang:', err);
+    } catch (error: unknown) {
+      console.warn('Gagal menambah ke keranjang:', getErrorMessage(error, 'Add to cart error'));
     } finally {
       setIsAdding(false);
     }
@@ -95,7 +93,9 @@ export default function ProductDetailScreen() {
   }
 
   const formattedPrice = `Rp ${Number(item.harga).toLocaleString('id-ID')}`;
-  const subtotalAdded = `Rp ${(Number(item.harga) * lastAddedQty).toLocaleString('id-ID')}`;
+  const subtotalAdded = `Rp ${(Number(item.harga) * lastAddedQuantity).toLocaleString('id-ID')}`;
+  const tripPeriodLabel =
+    item.tgl_berangkat && item.tgl_kembali ? ` · ${item.tgl_berangkat} s/d ${item.tgl_kembali}` : '';
 
   return (
     <View style={styles.container}>
@@ -126,9 +126,9 @@ export default function ProductDetailScreen() {
           {/* Categories */}
           <View style={styles.badgeRow}>
             {item.category_list && item.category_list.length > 0 ? (
-              item.category_list.map((c, idx) => (
-                <View key={idx} style={styles.categoryBadge}>
-                  <Text style={styles.categoryBadgeText}>{c}</Text>
+              item.category_list.map((categoryName, categoryIndex) => (
+                <View key={categoryIndex} style={styles.categoryBadge}>
+                  <Text style={styles.categoryBadgeText}>{categoryName}</Text>
                 </View>
               ))
             ) : (
@@ -167,9 +167,10 @@ export default function ProductDetailScreen() {
               <Ionicons name="person" size={20} color={JasTipColors.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.jastiperName}>{item.jastiper_nama || 'Kevin · Jastiper'}</Text>
+              <Text style={styles.jastiperName}>{item.jastiper_nama || 'Jastiper'}</Text>
               <Text style={styles.tripDateText}>
-                {item.nama_trip || 'Tokyo Spring Trip'} · 12-20 Apr
+                {item.nama_trip || 'Open Trip'}
+                {tripPeriodLabel}
               </Text>
             </View>
             <View style={styles.verifiedChip}>
@@ -180,8 +181,7 @@ export default function ProductDetailScreen() {
           {/* Description */}
           <Text style={styles.sectionHeading}>Deskripsi</Text>
           <Text style={styles.descText}>
-            {item.deskripsi ||
-              'Kue pisang lembut isi custard khas Tokyo, dibeli di toko resmi bandara Haneda dan stasiun Tokyo.'}
+            {item.deskripsi || 'Tidak ada deskripsi tambahan untuk barang ini.'}
           </Text>
 
           {/* Trip Details */}
@@ -190,12 +190,12 @@ export default function ProductDetailScreen() {
             <View style={styles.detailRow}>
               <Ionicons name="location-outline" size={16} color={JasTipColors.primary} />
               <Text style={styles.detailLabel}>Tujuan:</Text>
-              <Text style={styles.detailValue}>{item.lokasi_tujuan || 'Tokyo, Jepang'}</Text>
+              <Text style={styles.detailValue}>{item.lokasi_tujuan || '-'}</Text>
             </View>
             <View style={styles.detailRow}>
               <Ionicons name="airplane-outline" size={16} color={JasTipColors.primary} />
               <Text style={styles.detailLabel}>Status Trip:</Text>
-              <Text style={styles.detailValue}>{item.trip_status || 'Live Trip Aktif'}</Text>
+              <Text style={styles.detailValue}>{item.trip_status || TRIP_STATUS.AKTIF}</Text>
             </View>
           </View>
         </View>
@@ -206,23 +206,23 @@ export default function ProductDetailScreen() {
         <View style={styles.qtyControl}>
           <TouchableOpacity
             style={styles.qtyBtn}
-            onPress={() => setQty(Math.max(1, qty - 1))}
+            onPress={() => setQuantity(Math.max(1, quantity - 1))}
             disabled={item.stok <= 0}
           >
             <Text style={[styles.qtyBtnText, item.stok <= 0 && { color: JasTipColors.textMuted }]}>
               -
             </Text>
           </TouchableOpacity>
-          <Text style={styles.qtyValueText}>{item.stok > 0 ? qty : 0}</Text>
+          <Text style={styles.qtyValueText}>{item.stok > 0 ? quantity : 0}</Text>
           <TouchableOpacity
             style={styles.qtyBtn}
-            onPress={() => setQty(Math.min(item.stok, qty + 1))}
-            disabled={item.stok <= 0 || qty >= item.stok}
+            onPress={() => setQuantity(Math.min(item.stok, quantity + 1))}
+            disabled={item.stok <= 0 || quantity >= item.stok}
           >
             <Text
               style={[
                 styles.qtyBtnText,
-                (item.stok <= 0 || qty >= item.stok) && { color: JasTipColors.textMuted },
+                (item.stok <= 0 || quantity >= item.stok) && { color: JasTipColors.textMuted },
               ]}
             >
               +
@@ -293,7 +293,7 @@ export default function ProductDetailScreen() {
                   {item.nama_barang}
                 </Text>
                 <Text style={styles.previewDetail}>
-                  {lastAddedQty}x · {subtotalAdded}
+                  {lastAddedQuantity}x · {subtotalAdded}
                 </Text>
               </View>
               <View style={styles.sisaPill}>
@@ -315,7 +315,7 @@ export default function ProductDetailScreen() {
                 style={styles.viewCartBtn}
                 onPress={() => {
                   closeSuccessModal();
-                  router.push('/cart' as any);
+                  router.push('/cart' as Href);
                 }}
                 activeOpacity={0.8}
               >

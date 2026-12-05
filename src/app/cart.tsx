@@ -15,12 +15,14 @@ import { HeaderBar } from '@/components/common/HeaderBar';
 import { CartItem } from '@/types/jastip';
 import { api } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { Href, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { getErrorMessage } from '@/utils/error';
 
 export default function CartScreen() {
   const router = useRouter();
   const { user, refreshUser } = useAuth();
+  const currentUserId = user?.id;
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -28,14 +30,14 @@ export default function CartScreen() {
 
   const loadCart = useCallback(async () => {
     try {
-      const items = await api.getCart();
-      setCart(items);
-    } catch (e) {
-      console.warn('loadCart error:', e);
+      const cartItems = await api.getCart(currentUserId);
+      setCart(cartItems);
+    } catch (error: unknown) {
+      console.warn('loadCart error:', getErrorMessage(error, 'Failed to load cart'));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [currentUserId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -45,20 +47,20 @@ export default function CartScreen() {
   );
 
   const handleToggleSelect = (itemId: number) => {
-    setCart((prev) =>
-      prev.map((item) =>
-        item.item_id === itemId ? { ...item, selected: !item.selected } : item
+    setCart((prevCart) =>
+      prevCart.map((cartItem) =>
+        cartItem.item_id === itemId ? { ...cartItem, selected: !cartItem.selected } : cartItem
       )
     );
   };
 
-  const handleUpdateQty = async (itemId: number, delta: number) => {
-    const updated = await api.updateCartQty(itemId, delta);
-    setCart(updated);
+  const handleUpdateQuantity = async (itemId: number, delta: number) => {
+    const updatedCart = await api.updateCartQuantity(itemId, delta, user?.id);
+    setCart(updatedCart);
   };
 
-  const selectedItems = cart.filter((it) => it.selected !== false);
-  const totalPrice = selectedItems.reduce((sum, it) => sum + it.harga * it.qty, 0);
+  const selectedItems = cart.filter((cartItem) => cartItem.selected !== false);
+  const totalPrice = selectedItems.reduce((sum, cartItem) => sum + cartItem.harga * cartItem.qty, 0);
   const formattedTotal = `Rp ${totalPrice.toLocaleString('id-ID')}`;
 
   const handleCheckout = async () => {
@@ -80,22 +82,22 @@ export default function CartScreen() {
       return;
     }
 
-    const userSaldo = user?.saldo ?? 0;
+    const userSaldo = user.saldo ?? 0;
     if (userSaldo < totalPrice) {
-      const diff = totalPrice - userSaldo;
+      const shortageAmount = totalPrice - userSaldo;
       if (Platform.OS === 'web') {
         const goToTopup = window.confirm(
-          `❌ Gagal Checkout: Saldo Tidak Mencukupi!\n\nSaldo kamu: Rp ${userSaldo.toLocaleString('id-ID')}\nTotal belanja: ${formattedTotal}\nKurang: Rp ${diff.toLocaleString('id-ID')}\n\nApakah kamu ingin menuju halaman Top Up saldo sekarang?`
+          `❌ Gagal Checkout: Saldo Tidak Mencukupi!\n\nSaldo kamu: Rp ${userSaldo.toLocaleString('id-ID')}\nTotal belanja: ${formattedTotal}\nKurang: Rp ${shortageAmount.toLocaleString('id-ID')}\n\nApakah kamu ingin menuju halaman Top Up saldo sekarang?`
         );
         if (goToTopup) {
-          router.push('/(main)/saldo' as any);
+          router.push('/(main)/saldo' as Href);
         }
       } else {
         Alert.alert(
           'Saldo Tidak Mencukupi',
-          `Saldo kamu (Rp ${userSaldo.toLocaleString('id-ID')}) tidak mencukupi untuk pembayaran sebesar ${formattedTotal}.\n\nKurang: Rp ${diff.toLocaleString('id-ID')}`,
+          `Saldo kamu (Rp ${userSaldo.toLocaleString('id-ID')}) tidak mencukupi untuk pembayaran sebesar ${formattedTotal}.\n\nKurang: Rp ${shortageAmount.toLocaleString('id-ID')}`,
           [
-            { text: 'Top Up Sekarang', onPress: () => router.push('/(main)/saldo' as any) },
+            { text: 'Top Up Sekarang', onPress: () => router.push('/(main)/saldo' as Href) },
             { text: 'Batal', style: 'cancel' },
           ]
         );
@@ -104,17 +106,19 @@ export default function CartScreen() {
     }
 
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm(`Konfirmasi Checkout:\n\nBayar ${formattedTotal} menggunakan saldo JasTipGo?`);
-      if (confirmed) {
+      const isConfirmed = window.confirm(
+        `Konfirmasi Checkout:\n\nBayar ${formattedTotal} menggunakan saldo JasTipGo?`
+      );
+      if (isConfirmed) {
         setIsCheckingOut(true);
         try {
-          const newOrder = await api.checkoutWithSaldo(user, selectedItems, totalPrice);
+          const createdOrder = await api.checkoutWithSaldo(user, selectedItems, totalPrice);
           await refreshUser();
           await loadCart();
-          window.alert(`Checkout Berhasil!\n\nPesanan ${newOrder.order_code} telah dibuat.`);
-          router.replace('/(main)/orders' as any);
-        } catch (err: any) {
-          window.alert(err.message || 'Checkout gagal diproses.');
+          window.alert(`Checkout Berhasil!\n\nPesanan ${createdOrder.order_code} telah dibuat.`);
+          router.replace('/(main)/orders' as Href);
+        } catch (error: unknown) {
+          window.alert(getErrorMessage(error, 'Checkout gagal diproses.'));
         } finally {
           setIsCheckingOut(false);
         }
@@ -122,34 +126,30 @@ export default function CartScreen() {
       return;
     }
 
-    Alert.alert(
-      'Konfirmasi Checkout',
-      `Bayar ${formattedTotal} menggunakan saldo JasTipGo?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Bayar Sekarang',
-          onPress: async () => {
-            setIsCheckingOut(true);
-            try {
-              const newOrder = await api.checkoutWithSaldo(user, selectedItems, totalPrice);
-              await refreshUser();
-              await loadCart();
-              Alert.alert('Checkout Berhasil!', `Pesanan ${newOrder.order_code} telah dibuat.`, [
-                {
-                  text: 'Lihat Pesanan',
-                  onPress: () => router.replace('/(main)/orders' as any),
-                },
-              ]);
-            } catch (err: any) {
-              Alert.alert('Gagal', err.message || 'Checkout gagal diproses.');
-            } finally {
-              setIsCheckingOut(false);
-            }
-          },
+    Alert.alert('Konfirmasi Checkout', `Bayar ${formattedTotal} menggunakan saldo JasTipGo?`, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Bayar Sekarang',
+        onPress: async () => {
+          setIsCheckingOut(true);
+          try {
+            const createdOrder = await api.checkoutWithSaldo(user, selectedItems, totalPrice);
+            await refreshUser();
+            await loadCart();
+            Alert.alert('Checkout Berhasil!', `Pesanan ${createdOrder.order_code} telah dibuat.`, [
+              {
+                text: 'Lihat Pesanan',
+                onPress: () => router.replace('/(main)/orders' as Href),
+              },
+            ]);
+          } catch (error: unknown) {
+            Alert.alert('Gagal', getErrorMessage(error, 'Checkout gagal diproses.'));
+          } finally {
+            setIsCheckingOut(false);
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   const renderCartItem = ({ item }: { item: CartItem }) => {
@@ -191,16 +191,24 @@ export default function CartScreen() {
         <View style={styles.counterBox}>
           <TouchableOpacity
             style={styles.counterBtn}
-            onPress={() => handleUpdateQty(item.item_id, -1)}
+            onPress={() => handleUpdateQuantity(item.item_id, -1)}
           >
             <Text style={styles.counterBtnText}>-</Text>
           </TouchableOpacity>
           <Text style={styles.counterValue}>{item.qty}</Text>
           <TouchableOpacity
             style={styles.counterBtn}
-            onPress={() => handleUpdateQty(item.item_id, 1)}
+            onPress={() => handleUpdateQuantity(item.item_id, 1)}
+            disabled={item.stok > 0 && item.qty >= item.stok}
           >
-            <Text style={styles.counterBtnText}>+</Text>
+            <Text
+              style={[
+                styles.counterBtnText,
+                item.stok > 0 && item.qty >= item.stok && { color: JasTipColors.textMuted },
+              ]}
+            >
+              +
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -208,8 +216,8 @@ export default function CartScreen() {
         <TouchableOpacity
           style={styles.trashBtn}
           onPress={async () => {
-            const updated = await api.removeCartItem(item.item_id);
-            setCart(updated);
+            const updatedCart = await api.removeCartItem(item.item_id, user?.id);
+            setCart(updatedCart);
           }}
         >
           <Ionicons name="trash-outline" size={18} color="#D9383A" />
@@ -241,7 +249,7 @@ export default function CartScreen() {
               </Text>
               <TouchableOpacity
                 style={styles.browseButton}
-                onPress={() => router.replace('/(main)' as any)}
+                onPress={() => router.replace('/(main)' as Href)}
               >
                 <Text style={styles.browseButtonText}>Mulai Belanja</Text>
               </TouchableOpacity>
@@ -264,7 +272,7 @@ export default function CartScreen() {
               </Text>
               <TouchableOpacity
                 style={styles.topupBtn}
-                onPress={() => router.push('/(main)/saldo' as any)}
+                onPress={() => router.push('/(main)/saldo' as Href)}
                 activeOpacity={0.8}
               >
                 <Ionicons name="wallet-outline" size={14} color="#FFFFFF" style={{ marginRight: 6 }} />

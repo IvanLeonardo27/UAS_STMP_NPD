@@ -15,13 +15,36 @@ import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { ImagePickerSheet } from '@/components/common/ImagePickerSheet';
 import { api } from '@/services/api';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Href, useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@/context/AuthContext';
+import {
+  APP_CATEGORIES,
+  DEFAULT_FALLBACK_ITEM_STOCK,
+  DEFAULT_ITEM_STOCK,
+  PLACEHOLDER_IMAGE_URLS,
+  UPLOAD_FOLDERS,
+} from '@/constants/appConfig';
+import { getErrorMessage } from '@/utils/error';
 
-const ALL_CATEGORIES = ['Kuliner', 'Oleh-oleh', 'Kosmetik', 'Fashion', 'Elektronik'];
+const ALL_CATEGORIES = [...APP_CATEGORIES];
+
+const parseInitialCategories = (rawCategories?: string): string[] => {
+  if (!rawCategories) return [APP_CATEGORIES[0]];
+  try {
+    const parsed: unknown = JSON.parse(rawCategories);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map((value) => String(value));
+    }
+  } catch {
+    // Abaikan jika parameter bukan JSON valid
+  }
+  return [APP_CATEGORIES[0]];
+};
 
 export default function ItemFormScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const params = useLocalSearchParams<{
     tripId?: string;
     namaTrip?: string;
@@ -31,44 +54,48 @@ export default function ItemFormScreen() {
     stok?: string;
     deskripsi?: string;
     fotoUrl?: string;
+    categories?: string;
     from?: string;
   }>();
 
-  const [namaBarang, setNamaBarang] = useState(params.namaBarang || '');
-  const [harga, setHarga] = useState(params.harga || '');
-  const [stok, setStok] = useState(params.stok || '10');
-  const [deskripsi, setDeskripsi] = useState(params.deskripsi || '');
-  const [fotoUrl, setFotoUrl] = useState(params.fotoUrl || '');
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(['Kuliner']);
+  const [itemName, setItemName] = useState(params.namaBarang || '');
+  const [priceText, setPriceText] = useState(params.harga || '');
+  const [stockText, setStockText] = useState(params.stok || String(DEFAULT_ITEM_STOCK));
+  const [description, setDescription] = useState(params.deskripsi || '');
+  const [photoUrl, setPhotoUrl] = useState(params.fotoUrl || '');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
+    parseInitialCategories(params.categories)
+  );
   const [isPickerVisible, setIsPickerVisible] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const toggleCategory = (cat: string) => {
-    setSelectedCategories((prev) =>
-      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+  const toggleCategory = (categoryName: string) => {
+    setSelectedCategories((prevCategories) =>
+      prevCategories.includes(categoryName)
+        ? prevCategories.filter((existing) => existing !== categoryName)
+        : [...prevCategories, categoryName]
     );
   };
 
-  const handleImageSelected = async (base64: string, uri: string) => {
-    setFotoUrl(uri);
+  const handleImageSelected = async (base64Data: string, localUri: string) => {
+    setPhotoUrl(localUri);
     try {
-      // Upload Base64 to server rubrik D
-      const uploadedUrl = await api.uploadBase64Image('items', base64);
-      setFotoUrl(uploadedUrl);
-    } catch (e) {
-      console.warn('Upload error:', e);
+      const uploadedUrl = await api.uploadBase64Image(UPLOAD_FOLDERS.ITEMS, base64Data);
+      setPhotoUrl(uploadedUrl);
+    } catch (error: unknown) {
+      console.warn('Upload error:', getErrorMessage(error, 'Failed to upload item image'));
     }
   };
 
   const handleSave = async () => {
-    if (!namaBarang.trim()) {
+    if (!itemName.trim()) {
       Alert.alert('Perhatian', 'Nama barang wajib diisi.');
       return;
     }
-    const numHarga = Number(harga.replace(/[^0-9]/g, ''));
-    const numStok = Number(stok.replace(/[^0-9]/g, ''));
+    const parsedPrice = Number(priceText.replace(/[^0-9]/g, ''));
+    const parsedStock = Number(stockText.replace(/[^0-9]/g, ''));
 
-    if (!numHarga || numHarga <= 0) {
+    if (!parsedPrice || parsedPrice <= 0) {
       Alert.alert('Perhatian', 'Harga barang tidak valid.');
       return;
     }
@@ -77,46 +104,85 @@ export default function ItemFormScreen() {
     try {
       await api.saveItem({
         id: params.itemId ? Number(params.itemId) : undefined,
-        trip_id: params.tripId ? Number(params.tripId) : 1,
+        trip_id: params.tripId ? Number(params.tripId) : undefined,
         nama_trip: params.namaTrip,
-        nama_barang: namaBarang.trim(),
-        harga: numHarga,
-        stok: numStok || 5,
-        deskripsi: deskripsi.trim(),
-        foto_url: fotoUrl || 'https://images.unsplash.com/photo-1541781774459-bb2af2f05b55?auto=format&fit=crop&w=400&q=80',
-        category_list: selectedCategories.length > 0 ? selectedCategories : ['Kuliner'],
+        nama_barang: itemName.trim(),
+        harga: parsedPrice,
+        stok: parsedStock || DEFAULT_FALLBACK_ITEM_STOCK,
+        deskripsi: description.trim(),
+        foto_url: photoUrl || PLACEHOLDER_IMAGE_URLS.item,
+        category_list: selectedCategories.length > 0 ? selectedCategories : [APP_CATEGORIES[0]],
+        jastiper_id: user?.id,
+        jastiper_nama: user?.nama,
       });
 
       if (Platform.OS === 'web') {
         window.alert('Barang berhasil disimpan dan ditambahkan ke trip.');
-        if (params.from === 'edit-trip') {
+        if (params.from === 'edit-trip' || params.from === 'open-trip') {
           router.back();
         } else {
-          router.replace('/(main)' as any);
+          router.replace('/(main)' as Href);
         }
       } else {
         Alert.alert('Berhasil', 'Barang berhasil disimpan dan ditambahkan ke trip.', [
           {
             text: 'OK',
             onPress: () => {
-              if (params.from === 'edit-trip') {
+              if (params.from === 'edit-trip' || params.from === 'open-trip') {
                 router.back();
               } else {
-                router.replace('/(main)' as any);
+                router.replace('/(main)' as Href);
               }
             },
           },
         ]);
       }
-    } catch (err: any) {
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Gagal menyimpan barang.');
       if (Platform.OS === 'web') {
-        window.alert(err.message || 'Gagal menyimpan barang.');
+        window.alert(message);
       } else {
-        Alert.alert('Gagal', err.message || 'Gagal menyimpan barang.');
+        Alert.alert('Gagal', message);
       }
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleDeleteItem = async () => {
+    if (!params.itemId) return;
+    const itemIdToDelete = Number(params.itemId);
+
+    const executeDelete = async () => {
+      try {
+        await api.deleteItem(itemIdToDelete);
+        if (Platform.OS === 'web') {
+          window.alert('Barang berhasil dihapus.');
+        }
+        if (params.from === 'edit-trip' || params.from === 'open-trip') {
+          router.back();
+        } else {
+          router.replace('/(main)' as Href);
+        }
+      } catch (error: unknown) {
+        const message = getErrorMessage(error, 'Gagal menghapus barang.');
+        if (Platform.OS === 'web') window.alert(message);
+        else Alert.alert('Gagal', message);
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      const isConfirmed = window.confirm('Apakah kamu yakin ingin menghapus barang ini dari katalog?');
+      if (isConfirmed) {
+        await executeDelete();
+      }
+      return;
+    }
+
+    Alert.alert('Hapus Barang', 'Apakah kamu yakin ingin menghapus barang ini dari katalog?', [
+      { text: 'Batal', style: 'cancel' },
+      { text: 'Hapus', style: 'destructive', onPress: executeDelete },
+    ]);
   };
 
   return (
@@ -130,8 +196,8 @@ export default function ItemFormScreen() {
           onPress={() => setIsPickerVisible(true)}
           activeOpacity={0.8}
         >
-          {fotoUrl ? (
-            <Image source={{ uri: fotoUrl }} style={styles.previewImage} resizeMode="cover" />
+          {photoUrl ? (
+            <Image source={{ uri: photoUrl }} style={styles.previewImage} resizeMode="cover" />
           ) : (
             <View style={styles.uploadPlaceholder}>
               <Ionicons name="camera-outline" size={32} color={JasTipColors.primary} style={{ marginBottom: 6 }} />
@@ -147,8 +213,8 @@ export default function ItemFormScreen() {
             style={styles.inputField}
             placeholder="mis. Tokyo Banana"
             placeholderTextColor={JasTipColors.textMuted}
-            value={namaBarang}
-            onChangeText={setNamaBarang}
+            value={itemName}
+            onChangeText={setItemName}
           />
 
           <View style={styles.rowTwoCols}>
@@ -158,8 +224,8 @@ export default function ItemFormScreen() {
                 style={styles.inputField}
                 placeholder="85000"
                 placeholderTextColor={JasTipColors.textMuted}
-                value={harga}
-                onChangeText={setHarga}
+                value={priceText}
+                onChangeText={setPriceText}
                 keyboardType="numeric"
               />
             </View>
@@ -169,8 +235,8 @@ export default function ItemFormScreen() {
                 style={styles.inputField}
                 placeholder="12"
                 placeholderTextColor={JasTipColors.textMuted}
-                value={stok}
-                onChangeText={setStok}
+                value={stockText}
+                onChangeText={setStockText}
                 keyboardType="numeric"
               />
             </View>
@@ -181,8 +247,8 @@ export default function ItemFormScreen() {
             style={[styles.inputField, styles.textArea]}
             placeholder="Kue pisang lembut isi custard khas Tokyo..."
             placeholderTextColor={JasTipColors.textMuted}
-            value={deskripsi}
-            onChangeText={setDeskripsi}
+            value={description}
+            onChangeText={setDescription}
             multiline
             numberOfLines={3}
           />
@@ -190,18 +256,18 @@ export default function ItemFormScreen() {
           {/* Kategori Multi-Select */}
           <Text style={styles.fieldLabel}>Kategori (Dapat memilih lebih dari 1)</Text>
           <View style={styles.chipsWrap}>
-            {ALL_CATEGORIES.map((cat) => {
-              const isSelected = selectedCategories.includes(cat);
+            {ALL_CATEGORIES.map((categoryName) => {
+              const isSelected = selectedCategories.includes(categoryName);
               return (
                 <TouchableOpacity
-                  key={cat}
+                  key={categoryName}
                   style={[styles.categoryChip, isSelected && styles.categoryChipActive]}
-                  onPress={() => toggleCategory(cat)}
+                  onPress={() => toggleCategory(categoryName)}
                 >
                   <Text
                     style={[styles.categoryChipText, isSelected && styles.categoryChipTextActive]}
                   >
-                    {cat}
+                    {categoryName}
                   </Text>
                 </TouchableOpacity>
               );
@@ -226,17 +292,7 @@ export default function ItemFormScreen() {
           {params.itemId && (
             <TouchableOpacity
               style={styles.deleteButton}
-              onPress={async () => {
-                if (Platform.OS === 'web') {
-                  const conf = window.confirm('Apakah kamu yakin ingin menghapus barang ini dari katalog?');
-                  if (!conf) return;
-                }
-                await api.deleteItem(Number(params.itemId));
-                if (Platform.OS === 'web') {
-                  window.alert('Barang berhasil dihapus.');
-                }
-                router.replace('/(main)' as any);
-              }}
+              onPress={handleDeleteItem}
               activeOpacity={0.8}
             >
               <Ionicons name="trash-outline" size={16} color="#D9383A" style={{ marginRight: 6 }} />

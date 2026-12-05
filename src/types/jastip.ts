@@ -1,4 +1,12 @@
-export type UserRole = 'Penitip' | 'Jastiper';
+import {
+  OrderStatusValue,
+  RequestStatusValue,
+  TripStatusValue,
+  UserRoleValue,
+  WalletTransactionTypeValue,
+} from '@/constants/status';
+
+export type UserRole = UserRoleValue;
 
 export interface User {
   id: number;
@@ -23,10 +31,27 @@ export interface Item {
   foto_url: string;
   nama_trip?: string;
   lokasi_tujuan?: string;
-  trip_status?: 'Aktif' | 'Live' | 'Selesai';
+  trip_status?: TripStatusValue;
+  tgl_berangkat?: string;
+  tgl_kembali?: string;
+  jastiper_id?: number;
   jastiper_nama?: string;
   categories?: string;
   category_list?: string[];
+}
+
+export interface SaveItemPayload {
+  id?: number;
+  trip_id?: number;
+  nama_trip?: string;
+  nama_barang: string;
+  harga: number;
+  stok: number;
+  deskripsi: string;
+  foto_url: string;
+  category_list?: string[];
+  jastiper_id?: number;
+  jastiper_nama?: string;
 }
 
 export interface Trip {
@@ -36,7 +61,7 @@ export interface Trip {
   lokasi_tujuan: string;
   tgl_berangkat: string;
   tgl_kembali: string;
-  status: 'Aktif' | 'Live' | 'Selesai';
+  status: TripStatusValue;
   items?: Item[];
 }
 
@@ -48,7 +73,7 @@ export interface CustomRequest {
   perkiraan_harga: number;
   catatan: string;
   foto_referensi: string;
-  status: 'Menunggu' | 'ACC' | 'Ditolak';
+  status: RequestStatusValue;
   stok_disetujui: number;
   pemohon_nama?: string;
   nama_trip?: string;
@@ -82,15 +107,15 @@ export interface Order {
   penitip_id: number;
   jastiper_id: number;
   total_harga: number;
-  status: 'Dipesan' | 'Dibeli' | 'Dikirim' | 'Tiba' | 'Selesai';
+  status: OrderStatusValue;
   is_saldo_released: number;
   created_at: string;
   penitip_nama?: string;
   jastiper_nama?: string;
   nama_trip?: string;
   details?: OrderDetail[];
-  rating?: number;
-  review_comment?: string;
+  rating?: number | null;
+  review_comment?: string | null;
 }
 
 export interface TripCheckin {
@@ -115,10 +140,16 @@ export interface OrderSummaryItem {
   status?: string;
 }
 
+export interface OrderSummaryResponse {
+  total_barang: number;
+  summary_list: OrderSummaryItem[];
+  available_trips: string[];
+}
+
 export interface WalletTransaction {
   id: number;
   user_id: number;
-  type: 'in' | 'out'; // in = uang masuk (+), out = uang keluar (-)
+  type: WalletTransactionTypeValue;
   title: string;
   description?: string;
   amount: number;
@@ -136,4 +167,3 @@ export interface JastipReview {
   review_comment: string;
   created_at: string;
 }
-

@@ -14,132 +14,148 @@ import {
 import { JasTipColors } from '@/constants/theme';
 import { HeaderBar } from '@/components/common/HeaderBar';
 import { BottomNavBar } from '@/components/common/BottomNavBar';
-import { CustomRequest, OrderSummaryItem, Trip, JastipReview } from '@/types/jastip';
+import { CustomRequest, OrderSummaryResponse, Trip, JastipReview } from '@/types/jastip';
 import { api } from '@/services/api';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { Href, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@/context/AuthContext';
+import { ALL_FILTER_OPTION, DEFAULT_APPROVED_STOCK } from '@/constants/appConfig';
+import {
+  ORDER_STATUS,
+  REQUEST_STATUS,
+  SUMMARY_STATUS,
+  TRIP_STATUS,
+  UpdatableOrderItemStatus,
+} from '@/constants/status';
+import { getErrorMessage } from '@/utils/error';
 
 export default function DashboardJastiperScreen() {
   const router = useRouter();
+  const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'requests' | 'summary' | 'reviews'>('requests');
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
   const [requests, setRequests] = useState<CustomRequest[]>([]);
   const [reviews, setReviews] = useState<JastipReview[]>([]);
-  const [selectedTripFilter, setSelectedTripFilter] = useState<string>('Semua');
-  const [summaryData, setSummaryData] = useState<{
-    total_barang: number;
-    summary_list: OrderSummaryItem[];
-    available_trips?: string[];
-  }>({ total_barang: 0, summary_list: [], available_trips: [] });
+  const [selectedTripFilter, setSelectedTripFilter] = useState<string>(ALL_FILTER_OPTION);
+  const [summaryData, setSummaryData] = useState<OrderSummaryResponse>({
+    total_barang: 0,
+    summary_list: [],
+    available_trips: [],
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // ACC Dialog state
+  // Modal Persetujuan Request
   const [selectedRequest, setSelectedRequest] = useState<CustomRequest | null>(null);
-  const [approvedStock, setApprovedStock] = useState(10);
+  const [approvedStock, setApprovedStock] = useState<number>(DEFAULT_APPROVED_STOCK);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const loadData = useCallback(async (filter?: string) => {
-    try {
-      const tripFilter = filter !== undefined ? filter : selectedTripFilter;
-      const [reqList, summary, trips, reviewList] = await Promise.all([
-        api.getRequests(),
-        api.getSummary(tripFilter),
-        api.getTrips(),
-        api.getReviews(),
-      ]);
-      setRequests(reqList);
-      setSummaryData(summary);
-      setActiveTrip(trips[0] || null);
-      setReviews(reviewList);
-    } finally {
-      setIsLoading(false);
-      setRefreshing(false);
-    }
-  }, [selectedTripFilter]);
+  const loadDashboardData = useCallback(
+    async (filterOverride?: string) => {
+      try {
+        const tripFilter = filterOverride !== undefined ? filterOverride : selectedTripFilter;
+        const [requestList, summary, tripList, reviewList] = await Promise.all([
+          api.getRequests(user?.id),
+          api.getSummary(tripFilter, user?.id),
+          api.getTrips(user?.id),
+          api.getReviews(user?.id),
+        ]);
+        setRequests(requestList);
+        setSummaryData(summary);
+        setActiveTrip(tripList[0] || null);
+        setReviews(reviewList);
+      } finally {
+        setIsLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [selectedTripFilter, user?.id]
+  );
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
-    }, [loadData])
+      loadDashboardData();
+    }, [loadDashboardData])
   );
 
-  const onRefresh = () => {
+  const handleRefresh = () => {
     setRefreshing(true);
-    loadData();
+    loadDashboardData();
   };
 
   const handleTabChange = (tab: 'requests' | 'summary' | 'reviews') => {
     setActiveTab(tab);
-    loadData();
+    loadDashboardData();
   };
 
   const handleFilterTrip = (tripName: string) => {
     setSelectedTripFilter(tripName);
-    loadData(tripName);
+    loadDashboardData(tripName);
   };
 
-  const handleUpdateItemStatus = async (namaBarang: string, nextStatus: 'Dibeli' | 'Dikirim' | 'Tiba') => {
-    const label = nextStatus === 'Dibeli' ? 'Dibeli' : nextStatus;
+  const handleUpdateItemStatus = async (itemName: string, nextStatus: UpdatableOrderItemStatus) => {
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm(
-        `Perbarui Status Pesanan:\n\nApakah barang "${namaBarang}" sudah ${label}?\n\nStatus di aplikasi pembeli (Pesanan Saya) akan otomatis maju ke tahap ${label}.`
+      const isConfirmed = window.confirm(
+        `Perbarui Status Pesanan:\n\nApakah barang "${itemName}" sudah ${nextStatus}?\n\nStatus di aplikasi pembeli (Pesanan Saya) akan otomatis maju ke tahap ${nextStatus}.`
       );
-      if (confirmed) {
-        await api.updateItemStatus(namaBarang, nextStatus);
-        await loadData();
-        window.alert(`Sukses!\n\nStatus "${namaBarang}" berhasil diperbarui menjadi ${label}.`);
+      if (isConfirmed) {
+        await api.updateItemStatus(itemName, nextStatus, user?.id);
+        await loadDashboardData();
+        window.alert(`Sukses!\n\nStatus "${itemName}" berhasil diperbarui menjadi ${nextStatus}.`);
       }
       return;
     }
 
     Alert.alert(
       'Perbarui Status Pesanan',
-      `Apakah barang "${namaBarang}" sudah ${label}?\n\nStatus di aplikasi pembeli (Pesanan Saya) akan otomatis maju ke tahap ${label}.`,
+      `Apakah barang "${itemName}" sudah ${nextStatus}?\n\nStatus di aplikasi pembeli (Pesanan Saya) akan otomatis maju ke tahap ${nextStatus}.`,
       [
         { text: 'Batal', style: 'cancel' },
         {
-          text: `Ya, Tandai ${label}`,
+          text: `Ya, Tandai ${nextStatus}`,
           onPress: async () => {
-            await api.updateItemStatus(namaBarang, nextStatus);
-            await loadData();
-            Alert.alert('Sukses', `Status "${namaBarang}" berhasil diperbarui menjadi ${label}.`);
+            await api.updateItemStatus(itemName, nextStatus, user?.id);
+            await loadDashboardData();
+            Alert.alert('Sukses', `Status "${itemName}" berhasil diperbarui menjadi ${nextStatus}.`);
           },
         },
       ]
     );
   };
 
-  const handleOpenAccDialog = (req: CustomRequest) => {
-    setSelectedRequest(req);
-    setApprovedStock(10);
+  const handleOpenApproveModal = (requestItem: CustomRequest) => {
+    setSelectedRequest(requestItem);
+    setApprovedStock(DEFAULT_APPROVED_STOCK);
   };
 
-  const handleConfirmAcc = async () => {
+  const handleConfirmApprove = async () => {
     if (!selectedRequest) return;
     setIsProcessing(true);
     try {
-      await api.accRequest(selectedRequest.id, approvedStock, selectedRequest.perkiraan_harga);
+      await api.approveRequest(selectedRequest.id, approvedStock, selectedRequest.perkiraan_harga);
+      const approvedItemName = selectedRequest.nama_barang;
       setSelectedRequest(null);
-      await loadData();
+      await loadDashboardData();
       Alert.alert(
         'Request Disetujui!',
-        `Barang "${selectedRequest.nama_barang}" dengan stok ${approvedStock} telah otomatis ditambahkan ke katalog trip!`
+        `Barang "${approvedItemName}" dengan stok ${approvedStock} telah otomatis ditambahkan ke katalog trip!`
       );
-    } catch (err: any) {
-      Alert.alert('Gagal', err.message || 'Gagal menyetujui request.');
+    } catch (error: unknown) {
+      Alert.alert('Gagal', getErrorMessage(error, 'Gagal menyetujui request.'));
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const handleReject = async (reqId: number) => {
+  const handleRejectRequest = async (requestId: number) => {
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm('Tolak Request:\n\nApakah Anda yakin ingin menolak request titipan ini?');
-      if (confirmed) {
-        await api.rejectRequest(reqId);
-        await loadData();
+      const isConfirmed = window.confirm(
+        'Tolak Request:\n\nApakah Anda yakin ingin menolak request titipan ini?'
+      );
+      if (isConfirmed) {
+        await api.rejectRequest(requestId);
+        await loadDashboardData();
       }
       return;
     }
@@ -150,18 +166,20 @@ export default function DashboardJastiperScreen() {
         text: 'Tolak',
         style: 'destructive',
         onPress: async () => {
-          await api.rejectRequest(reqId);
-          await loadData();
+          await api.rejectRequest(requestId);
+          await loadDashboardData();
         },
       },
     ]);
   };
 
-  const pendingRequests = requests.filter((r) => r.status === 'Menunggu');
+  const pendingRequests = requests.filter(
+    (requestItem) => requestItem.status === REQUEST_STATUS.MENUNGGU
+  );
 
-  const avgRating =
+  const averageRating =
     reviews.length > 0
-      ? (reviews.reduce((acc, r) => acc + (r.rating || 5), 0) / reviews.length).toFixed(1)
+      ? (reviews.reduce((sum, reviewItem) => sum + (reviewItem.rating || 5), 0) / reviews.length).toFixed(1)
       : '5.0';
 
   if (isLoading) {
@@ -206,7 +224,7 @@ export default function DashboardJastiperScreen() {
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
         {/* Banner Perjalanan Aktif Jastiper */}
         {activeTrip && (
@@ -220,7 +238,7 @@ export default function DashboardJastiperScreen() {
                 <Text style={styles.tripBannerTitle}>{activeTrip.nama_trip}</Text>
               </View>
               <View style={styles.tripStatusBadge}>
-                <Text style={styles.tripStatusText}>{activeTrip.status || 'Aktif'}</Text>
+                <Text style={styles.tripStatusText}>{activeTrip.status || TRIP_STATUS.AKTIF}</Text>
               </View>
             </View>
 
@@ -244,7 +262,7 @@ export default function DashboardJastiperScreen() {
                   router.push({
                     pathname: '/edit-trip',
                     params: { tripId: String(activeTrip.id) },
-                  } as any)
+                  } as Href)
                 }
               >
                 <Ionicons name="create-outline" size={15} color={JasTipColors.primary} style={{ marginRight: 4 }} />
@@ -253,7 +271,7 @@ export default function DashboardJastiperScreen() {
 
               <TouchableOpacity
                 style={styles.tripCardNewBtn}
-                onPress={() => router.push('/open-trip' as any)}
+                onPress={() => router.push('/open-trip' as Href)}
               >
                 <Ionicons name="add" size={16} color="#FFFFFF" style={{ marginRight: 4 }} />
                 <Text style={styles.tripCardNewBtnText}>Buka Trip Baru</Text>
@@ -274,20 +292,20 @@ export default function DashboardJastiperScreen() {
                 </Text>
               </View>
             ) : (
-              pendingRequests.map((req) => (
-                <View key={req.id} style={styles.requestCard}>
+              pendingRequests.map((requestItem) => (
+                <View key={requestItem.id} style={styles.requestCard}>
                   <View style={styles.reqHeaderRow}>
                     <View style={styles.reqIconBox}>
                       <Ionicons name="gift-outline" size={20} color={JasTipColors.primary} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.reqTitle}>{req.nama_barang}</Text>
+                      <Text style={styles.reqTitle}>{requestItem.nama_barang}</Text>
                       <Text style={styles.reqSub}>
-                        Diminta {req.pemohon_nama || 'Penitip'} · est. Rp{' '}
-                        {Number(req.perkiraan_harga).toLocaleString('id-ID')}
+                        Diminta {requestItem.pemohon_nama || 'Penitip'} · est. Rp{' '}
+                        {Number(requestItem.perkiraan_harga).toLocaleString('id-ID')}
                       </Text>
-                      {req.catatan ? (
-                        <Text style={styles.reqNote}>Catatan: {req.catatan}</Text>
+                      {requestItem.catatan ? (
+                        <Text style={styles.reqNote}>Catatan: {requestItem.catatan}</Text>
                       ) : null}
                     </View>
                   </View>
@@ -296,14 +314,14 @@ export default function DashboardJastiperScreen() {
                   <View style={styles.reqActionRow}>
                     <TouchableOpacity
                       style={styles.rejectBtn}
-                      onPress={() => handleReject(req.id)}
+                      onPress={() => handleRejectRequest(requestItem.id)}
                     >
                       <Text style={styles.rejectBtnText}>Tolak</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
                       style={styles.accBtn}
-                      onPress={() => handleOpenAccDialog(req)}
+                      onPress={() => handleOpenApproveModal(requestItem)}
                     >
                       <Text style={styles.accBtnText}>ACC</Text>
                     </TouchableOpacity>
@@ -316,7 +334,7 @@ export default function DashboardJastiperScreen() {
             <View style={styles.tripActionsArea}>
               <TouchableOpacity
                 style={styles.openTripBtn}
-                onPress={() => router.push('/open-trip' as any)}
+                onPress={() => router.push('/open-trip' as Href)}
                 activeOpacity={0.8}
               >
                 <Ionicons name="airplane-outline" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
@@ -329,7 +347,7 @@ export default function DashboardJastiperScreen() {
                   router.push({
                     pathname: '/edit-trip',
                     params: activeTrip ? { tripId: String(activeTrip.id) } : undefined,
-                  } as any)
+                  } as Href)
                 }
                 activeOpacity={0.8}
               >
@@ -350,13 +368,16 @@ export default function DashboardJastiperScreen() {
               contentContainerStyle={styles.filterChipContainer}
             >
               <TouchableOpacity
-                style={[styles.filterChip, selectedTripFilter === 'Semua' && styles.filterChipActive]}
-                onPress={() => handleFilterTrip('Semua')}
+                style={[
+                  styles.filterChip,
+                  selectedTripFilter === ALL_FILTER_OPTION && styles.filterChipActive,
+                ]}
+                onPress={() => handleFilterTrip(ALL_FILTER_OPTION)}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    selectedTripFilter === 'Semua' && styles.filterChipTextActive,
+                    selectedTripFilter === ALL_FILTER_OPTION && styles.filterChipTextActive,
                   ]}
                 >
                   Semua Trip
@@ -387,10 +408,10 @@ export default function DashboardJastiperScreen() {
                 </TouchableOpacity>
               )}
               {summaryData.available_trips
-                ?.filter((t) => t !== activeTrip?.nama_trip)
-                .map((tripName, idx) => (
+                ?.filter((tripName) => tripName !== activeTrip?.nama_trip)
+                .map((tripName, tripIndex) => (
                   <TouchableOpacity
-                    key={idx}
+                    key={tripIndex}
                     style={[
                       styles.filterChip,
                       selectedTripFilter === tripName && styles.filterChipActive,
@@ -414,7 +435,7 @@ export default function DashboardJastiperScreen() {
               <Ionicons name="bag-check-outline" size={20} color="#7A6014" style={{ marginRight: 8 }} />
               <Text style={styles.summaryBannerText}>
                 {summaryData.total_barang} barang dipesan oleh para pembeli
-                {selectedTripFilter !== 'Semua' ? ` (${selectedTripFilter})` : ''}
+                {selectedTripFilter !== ALL_FILTER_OPTION ? ` (${selectedTripFilter})` : ''}
               </Text>
             </View>
 
@@ -427,16 +448,16 @@ export default function DashboardJastiperScreen() {
                 </Text>
               </View>
             ) : (
-              summaryData.summary_list.map((item, idx) => (
-                <View key={idx} style={styles.summaryCard}>
+              summaryData.summary_list.map((summaryItem, summaryIndex) => (
+                <View key={summaryIndex} style={styles.summaryCard}>
                   <View style={styles.summaryIconBox}>
                     <Ionicons name="cube-outline" size={22} color={JasTipColors.primary} />
                   </View>
                   <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.summaryItemName}>{item.nama_barang}</Text>
-                    <Text style={styles.summaryBuyers}>{item.pemesan}</Text>
+                    <Text style={styles.summaryItemName}>{summaryItem.nama_barang}</Text>
+                    <Text style={styles.summaryBuyers}>{summaryItem.pemesan}</Text>
                     <View style={styles.summaryMetaRow}>
-                      {item.nama_trip && (
+                      {summaryItem.nama_trip && (
                         <View style={styles.summaryTripBadge}>
                           <Ionicons
                             name="airplane-outline"
@@ -444,14 +465,14 @@ export default function DashboardJastiperScreen() {
                             color={JasTipColors.primary}
                             style={{ marginRight: 3 }}
                           />
-                          <Text style={styles.summaryTripBadgeText}>{item.nama_trip}</Text>
+                          <Text style={styles.summaryTripBadgeText}>{summaryItem.nama_trip}</Text>
                         </View>
                       )}
-                      {item.status && (
+                      {summaryItem.status && (
                         <View
                           style={[
                             styles.summaryStatusBadge,
-                            item.status === 'Perlu Dibeli'
+                            summaryItem.status === SUMMARY_STATUS.PERLU_DIBELI
                               ? styles.statusBadgeOrange
                               : styles.statusBadgeGreen,
                           ]}
@@ -459,33 +480,37 @@ export default function DashboardJastiperScreen() {
                           <Text
                             style={[
                               styles.summaryStatusText,
-                              item.status === 'Perlu Dibeli'
+                              summaryItem.status === SUMMARY_STATUS.PERLU_DIBELI
                                 ? styles.statusTextOrange
                                 : styles.statusTextGreen,
                             ]}
                           >
-                            {item.status}
+                            {summaryItem.status}
                           </Text>
                         </View>
                       )}
                     </View>
                   </View>
                   <View style={styles.summaryRightCol}>
-                    <Text style={styles.summaryQtyBadge}>{item.total_qty}x</Text>
-                    {item.status === 'Perlu Dibeli' && (
+                    <Text style={styles.summaryQtyBadge}>{summaryItem.total_qty}x</Text>
+                    {summaryItem.status === SUMMARY_STATUS.PERLU_DIBELI && (
                       <TouchableOpacity
                         style={styles.markPurchasedBtn}
-                        onPress={() => handleUpdateItemStatus(item.nama_barang, 'Dibeli')}
+                        onPress={() =>
+                          handleUpdateItemStatus(summaryItem.nama_barang, ORDER_STATUS.DIBELI)
+                        }
                         activeOpacity={0.8}
                       >
                         <Ionicons name="bag-check" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
                         <Text style={styles.markPurchasedBtnText}>Tandai Dibeli</Text>
                       </TouchableOpacity>
                     )}
-                    {item.status === 'Dibeli' && (
+                    {summaryItem.status === ORDER_STATUS.DIBELI && (
                       <TouchableOpacity
                         style={styles.markArrivedBtn}
-                        onPress={() => handleUpdateItemStatus(item.nama_barang, 'Tiba')}
+                        onPress={() =>
+                          handleUpdateItemStatus(summaryItem.nama_barang, ORDER_STATUS.TIBA)
+                        }
                         activeOpacity={0.8}
                       >
                         <Ionicons name="paper-plane" size={12} color="#137333" style={{ marginRight: 4 }} />
@@ -500,17 +525,17 @@ export default function DashboardJastiperScreen() {
         )}
 
         {activeTab === 'reviews' && (
-          // TAB 3: ULASAN & RATING PEMBELI (Fitur Tambahan)
+          // TAB 3: ULASAN & RATING PEMBELI
           <View>
             {/* Reputasi Hero Card */}
             <View style={styles.ratingHeroCard}>
               <View style={styles.ratingHeroLeft}>
-                <Text style={styles.ratingHeroScore}>{avgRating}</Text>
+                <Text style={styles.ratingHeroScore}>{averageRating}</Text>
                 <View style={styles.heroStarsRow}>
-                  {[1, 2, 3, 4, 5].map((s) => (
+                  {[1, 2, 3, 4, 5].map((starIndex) => (
                     <Ionicons
-                      key={s}
-                      name={s <= Math.round(Number(avgRating)) ? 'star' : 'star-outline'}
+                      key={starIndex}
+                      name={starIndex <= Math.round(Number(averageRating)) ? 'star' : 'star-outline'}
                       size={18}
                       color="#F59E0B"
                       style={{ marginRight: 2 }}
@@ -547,57 +572,57 @@ export default function DashboardJastiperScreen() {
                 </Text>
               </View>
             ) : (
-              reviews.map((rev) => (
-                <View key={rev.id || rev.order_id} style={styles.reviewCard}>
+              reviews.map((reviewItem) => (
+                <View key={reviewItem.id || reviewItem.order_id} style={styles.reviewCard}>
                   {/* Header Row: Buyer Info + Date */}
                   <View style={styles.reviewCardHeader}>
                     <View style={styles.reviewerAvatar}>
                       <Text style={styles.reviewerAvatarText}>
-                        {rev.penitip_nama ? rev.penitip_nama.charAt(0).toUpperCase() : 'P'}
+                        {reviewItem.penitip_nama ? reviewItem.penitip_nama.charAt(0).toUpperCase() : 'P'}
                       </Text>
                     </View>
                     <View style={{ flex: 1, marginLeft: 10 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={styles.reviewerName}>{rev.penitip_nama}</Text>
+                        <Text style={styles.reviewerName}>{reviewItem.penitip_nama}</Text>
                         <View style={styles.penitipBadge}>
                           <Text style={styles.penitipBadgeText}>Pembeli</Text>
                         </View>
                       </View>
-                      <Text style={styles.reviewDate}>{rev.created_at}</Text>
+                      <Text style={styles.reviewDate}>{reviewItem.created_at}</Text>
                     </View>
                     <View style={styles.verifiedTag}>
                       <Ionicons name="checkmark-circle" size={14} color="#16A34A" />
-                      <Text style={styles.verifiedTagText}>Selesai</Text>
+                      <Text style={styles.verifiedTagText}>{ORDER_STATUS.SELESAI}</Text>
                     </View>
                   </View>
 
                   {/* Rating Stars Row */}
                   <View style={styles.reviewStarsRow}>
-                    {[1, 2, 3, 4, 5].map((s) => (
+                    {[1, 2, 3, 4, 5].map((starIndex) => (
                       <Ionicons
-                        key={s}
-                        name={s <= rev.rating ? 'star' : 'star-outline'}
+                        key={starIndex}
+                        name={starIndex <= reviewItem.rating ? 'star' : 'star-outline'}
                         size={18}
                         color="#F59E0B"
                         style={{ marginRight: 3 }}
                       />
                     ))}
-                    <Text style={styles.reviewScoreBadge}>{rev.rating}.0 / 5.0</Text>
+                    <Text style={styles.reviewScoreBadge}>{reviewItem.rating}.0 / 5.0</Text>
                   </View>
 
                   {/* Trip & Items Meta */}
                   <View style={styles.reviewMetaRow}>
                     <View style={styles.reviewMetaChip}>
                       <Ionicons name="airplane" size={12} color="#0E627C" style={{ marginRight: 4 }} />
-                      <Text style={styles.reviewMetaChipText}>{rev.nama_trip}</Text>
+                      <Text style={styles.reviewMetaChipText}>{reviewItem.nama_trip}</Text>
                     </View>
                     <View style={styles.reviewOrderChip}>
-                      <Text style={styles.reviewOrderChipText}>{rev.order_code}</Text>
+                      <Text style={styles.reviewOrderChipText}>{reviewItem.order_code}</Text>
                     </View>
                   </View>
 
                   <Text style={styles.reviewItemsText}>
-                    📦 {rev.items_summary}
+                    📦 {reviewItem.items_summary}
                   </Text>
 
                   {/* Comment Quote Bubble */}
@@ -608,7 +633,7 @@ export default function DashboardJastiperScreen() {
                       color="#0D9488"
                       style={{ marginRight: 8, marginTop: 2 }}
                     />
-                    <Text style={styles.quoteText}>&ldquo;{rev.review_comment}&rdquo;</Text>
+                    <Text style={styles.quoteText}>&ldquo;{reviewItem.review_comment}&rdquo;</Text>
                   </View>
                 </View>
               ))
@@ -617,7 +642,7 @@ export default function DashboardJastiperScreen() {
         )}
       </ScrollView>
 
-      {/* DIALOG POPUP STOK SAAT ACC (Rubrik C) */}
+      {/* DIALOG POPUP STOK SAAT ACC */}
       <Modal
         visible={!!selectedRequest}
         transparent
@@ -666,7 +691,7 @@ export default function DashboardJastiperScreen() {
 
               <TouchableOpacity
                 style={styles.dialogConfirmBtn}
-                onPress={handleConfirmAcc}
+                onPress={handleConfirmApprove}
                 disabled={isProcessing}
               >
                 {isProcessing ? (

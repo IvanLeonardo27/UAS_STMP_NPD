@@ -1,4 +1,4 @@
-import { Redirect } from 'expo-router';
+import { Href, Redirect } from 'expo-router';
 import React from 'react';
 
 import { useAuth } from '@/context/AuthContext';
@@ -8,5 +8,5 @@ export default function Index() {
 
   if (isLoading) return null;
 
-  return <Redirect href={(isLoggedIn ? '/(main)' : '/(auth)/login') as any} />;
+  return <Redirect href={(isLoggedIn ? '/(main)' : '/(auth)/login') as Href} />;
 }
