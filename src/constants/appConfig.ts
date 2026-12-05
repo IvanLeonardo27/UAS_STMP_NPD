@@ -1,7 +1,7 @@
 import { ORDER_STATUS, REQUEST_STATUS, TRIP_STATUS, USER_ROLES } from '@/constants/status';
 
 // Konfigurasi utama Web Service JasTipGo (ubah NRP / URL di sini jika pindah server)
-export const API_BASE_URL = 'https://ubaya.fun/160423189';
+export const API_BASE_URL = 'https://ubaya.fun/react/160423189/file';
 export const REQUEST_TIMEOUT_MS = 10000;
 export const ENABLE_OFFLINE_FALLBACK = true;
 
